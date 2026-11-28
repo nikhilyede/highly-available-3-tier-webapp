@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e8edf5">
+  <title>CloudOps | AWS Infrastructure Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="CloudOps home">
+      <span class="brand-mark"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 34.5a9 9 0 0 1-.7-17.97A12 12 0 0 1 35 15.8a9.5 9.5 0 0 1 0 18.7H13Z"/><path d="m17 26 5-5 4 4 6-7"/></svg></span>
+      <span class="brand-copy"><strong>CloudOps</strong><small>AWS INFRASTRUCTURE MONITOR</small></span>
+    </a>
+    <div class="top-actions">
+      <div class="live-pill"><i></i><span>LIVE MONITORING</span></div>
+      <span class="clock" id="clock">--:--:--</span>
+      <label class="region-control"><span>Region</span><select id="region" aria-label="AWS region"><option value="all">All regions</option><option>us-east-1</option><option>ap-south-1</option><option>eu-west-1</option></select></label>
+      <button class="btn btn-ghost" id="refreshDashboard" type="button"><span class="refresh-icon">↻</span> Refresh</button>
+      <a class="btn btn-primary" href="/tasks">Task Manager <span>↗</span></a>
+      <button class="theme-toggle" id="theme" type="button" aria-label="Toggle color theme">◐</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="welcome-row">
+      <div><p class="eyebrow">CLOUD OPERATIONS CENTER</p><h1>Infrastructure <span>Overview</span></h1><p class="welcome-copy">A live view of your AWS environment, compute fleet and service health.</p></div>
+      <div class="status-summary"><span class="status-orb"></span><div><strong id="appHealth">Checking application…</strong><small>Application & database status</small></div></div>
+    </section>
+
+    <section class="kpis" aria-label="Infrastructure summary">
+      <article class="kpi kpi-blue"><div class="kpi-top"><span>Running instances</span><span class="kpi-icon">▣</span></div><strong id="kRun">—</strong><small id="kOf">Loading fleet</small><div class="kpi-accent"></div></article>
+      <article class="kpi kpi-violet"><div class="kpi-top"><span>Average CPU</span><span class="kpi-icon">⌁</span></div><strong id="kCpu">—</strong><small>Across running instances</small><div class="kpi-accent"></div></article>
+      <article class="kpi kpi-teal"><div class="kpi-top"><span>VPC subnets</span><span class="kpi-icon">◇</span></div><strong id="kSubnet">—</strong><small id="kVpc">Loading network</small><div class="kpi-accent"></div></article>
+      <article class="kpi kpi-amber"><div class="kpi-top"><span>Active alerts</span><span class="kpi-icon">⚑</span></div><strong id="kAl">—</strong><small>CloudWatch alarms requiring attention</small><div class="kpi-accent"></div></article>
+    </section>
+
+    <section class="dashboard-grid">
+      <article class="panel fleet-panel span-8">
+        <div class="panel-heading"><div><p class="eyebrow">COMPUTE</p><h2>EC2 Fleet</h2><p class="panel-description">Instance state and latest CPU utilization</p></div><span class="panel-chip" id="fleetCount">AWS INSTANCES</span></div>
+        <div class="fleet-cards" id="fleet"><div class="empty">Loading EC2 instances…</div></div>
+      </article>
+
+      <article class="panel target-panel span-4" id="targetHealth">
+        <div class="panel-heading"><div><p class="eyebrow">LOAD BALANCING</p><h2>Target health</h2><p class="panel-description">Application Load Balancer targets</p></div><span class="health-badge">HEALTH</span></div>
+        <div class="target-stats">
+          <div class="target-stat healthy"><strong id="thHealthy">—</strong><span>Healthy</span></div>
+          <div class="target-stat unhealthy"><strong id="thUnhealthy">—</strong><span>Unhealthy</span></div>
+          <div class="target-stat initial"><strong id="thInitial">—</strong><span>Initial</span></div>
+          <div class="target-stat draining"><strong id="thDraining">—</strong><span>Draining</span></div>
+        </div>
+        <p class="target-message" id="thMessage">Waiting for load balancer data…</p>
+      </article>
+
+      <article class="panel chart-panel span-8">
+        <div class="panel-heading chart-heading"><div><p class="eyebrow">PERFORMANCE</p><h2 id="chT">CPU utilization</h2><p class="panel-description">CloudWatch history · 5-minute averages · last 60 minutes</p></div><div class="chart-tools"><span class="chart-live"><i></i> CLOUDWATCH</span><span class="chart-value" id="chV">Waiting for datapoints</span></div></div>
+        <div class="chart-wrap"><svg id="chart" viewBox="0 0 720 250" preserveAspectRatio="none" role="img" aria-label="Historical CPU utilization chart"><defs><linearGradient id="cpuFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4b7cf3" stop-opacity=".32"/><stop offset="100%" stop-color="#4b7cf3" stop-opacity=".015"/></linearGradient></defs><g id="chartGrid"></g><path id="area" fill="url(#cpuFill)"/><path id="ln" class="chart-line" d=""/><g id="chartDots"></g><g id="chartLabels"></g></svg></div>
+        <div class="chart-foot"><span id="chartRange">Historical CPU utilization</span><span>Auto refresh every 90 seconds</span></div>
+      </article>
+
+      <article class="panel alerts-panel span-4">
+        <div class="panel-heading"><div><p class="eyebrow">OBSERVABILITY</p><h2>CloudWatch alerts</h2><p class="panel-description">Live CloudWatch alarm states across this selection</p></div><span class="alert-icon">!</span></div>
+        <div id="alerts"><div class="empty">Loading alarms…</div></div>
+      </article>
+
+      <article class="panel equal-panel span-6">
+        <div class="panel-heading"><div><p class="eyebrow">NETWORK & COMPUTE</p><h2>AWS Infrastructure</h2><p class="panel-description">Core network, scaling and artifact resources</p></div><span class="section-icon infra-icon">⌘</span></div>
+        <div class="panel-subhead"><span>Resource configuration</span><span id="infraRegion">Loading region…</span></div>
+        <div id="infrastructure" class="info-list"><div class="empty">Loading infrastructure…</div></div>
+      </article>
+
+      <article class="panel equal-panel span-6">
+        <div class="panel-heading"><div><p class="eyebrow">DATA & PLATFORM</p><h2>Database & Services</h2><p class="panel-description">Database, parameter store and service health</p></div><span class="section-icon data-icon">◈</span></div>
+        <div class="panel-subhead"><span>Service configuration</span><span>Live AWS inventory</span></div>
+        <div id="services" class="info-list"><div class="empty">Loading services…</div></div>
+      </article>
+
+      <article class="panel activity-panel span-12">
+        <div class="panel-heading"><div><p class="eyebrow">SYSTEM EVENTS</p><h2>Activity log</h2><p class="panel-description">Recent dashboard and AWS monitoring events</p></div><span class="panel-chip">LATEST EVENTS</span></div>
+        <div class="log" id="log" aria-live="polite"></div>
+      </article>
+    </section>
+  </main>
+  <footer class="footer"><span>CloudOps · AWS Infrastructure Dashboard</span><span>Flask · Boto3 · CloudWatch · MySQL</span></footer>
+</div>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
+</body>
+</html>

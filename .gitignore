@@ -1,0 +1,64 @@
+# Terraform working directories and generated files
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
+
+# Keep Terraform dependency lock file
+!**/.terraform.lock.hcl
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments and generated files
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Application logs and runtime files
+*.log
+*.log.*
+instance/
+
+# Backups and temporary copies
+*.backup
+*.backup-*
+*.before-*
+*.save
+*.demo-backup*
+*-backup*
+*~
+*.tmp
+*.temp
+
+# Local backup directories
+backups/
+**/backups/
+backup-before-task-manager-update/
+
+# Local archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx

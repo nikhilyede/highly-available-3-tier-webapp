@@ -1,0 +1,33 @@
+variable "aws_region" {
+  description = "AWS region for deploying the infrastructure"
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "db_password" {
+  description = "Master password for the RDS MySQL database"
+  type        = string
+  sensitive   = true
+  nullable    = false
+}
+
+variable "db_snapshot_identifier" {
+  description = "Optional RDS snapshot identifier used to restore the database. Leave null for a new database."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic ARN for the CloudWatch high CPU alarm."
+  type        = string
+  default     = "arn:aws:sns:us-east-1:441627938502:Default_CloudWatch_Alarms_Topic"
+}
+
+
+variable "final_snapshot_identifier" {
+  description = "Optional RDS final snapshot identifier used when intentionally deleting the database. Leave null during normal operation."
+  type        = string
+  default     = null
+  nullable    = true
+}

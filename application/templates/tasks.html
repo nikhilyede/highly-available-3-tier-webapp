@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e9edf5">
+  <title>CloudOps | Task Manager</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tasks.css') }}">
+  <script src="{{ url_for('static', filename='js/tasks.js') }}" defer></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="header">
+      <div class="heading-copy">
+        <a class="back" href="/">← Back to monitoring dashboard</a>
+        <p class="eyebrow">CLOUD OPERATIONS WORKSPACE</p>
+        <h1>Task <span>Manager</span></h1>
+        <p class="subtitle">Organize infrastructure work, track progress and keep your cloud projects moving.</p>
+      </div>
+      <div class="header-tools">
+        <a class="dashboard-link" href="/">▦ Dashboard</a>
+        <button class="btn theme-button" id="themeBtn" type="button">◐ Theme</button>
+        <div class="progress-ring" role="img" aria-label="Completion progress"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring-bg" cx="50" cy="50" r="41"></circle><circle class="ring-value" id="progressArc" cx="50" cy="50" r="41"></circle></svg><strong id="progressPercent">0%</strong></div>
+      </div>
+    </header>
+
+    <section class="stats" aria-label="Task statistics">
+      <article class="stat stat-blue"><span>Total tasks</span><strong id="totalCount">0</strong><small>In your workspace</small></article>
+      <article class="stat stat-violet"><span>In progress</span><strong id="doingCount">0</strong><small>Currently being worked on</small></article>
+      <article class="stat stat-teal"><span>Completed</span><strong id="doneCount">0</strong><small>Successfully finished</small></article>
+      <article class="stat stat-amber"><span>Overdue</span><strong id="lateCount">0</strong><small>Past their due date</small></article>
+    </section>
+
+    <section class="composer">
+      <div class="section-heading"><div><p class="eyebrow">QUICK CAPTURE</p><h2>Create a task</h2><p class="section-copy">Add work items and assign them to an AWS service.</p></div><span class="secure-note"><i></i> Saved to MySQL</span></div>
+      <form id="addForm" class="add-form">
+        <label class="field title-field"><span>Task name</span><input id="taskTitle" maxlength="160" placeholder="e.g. Configure an S3 bucket" aria-label="Task title" required></label>
+        <label class="field"><span>AWS service</span><select id="taskService" aria-label="AWS service"><option>EC2</option><option>S3</option><option>Lambda</option><option>IAM</option><option>VPC</option><option>CloudWatch</option><option>RDS</option><option>CI/CD</option><option selected>General</option></select></label>
+        <label class="field"><span>Priority</span><select id="taskPriority" aria-label="Priority"><option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option></select></label>
+        <label class="field"><span>Due date</span><input id="taskDue" type="date" aria-label="Due date"></label>
+        <button class="btn primary add-button" type="submit"><span>＋</span> Add task</button>
+      </form>
+    </section>
+
+    <section class="toolbar">
+      <label class="search-wrap"><span>⌕</span><input id="searchInput" class="search" type="search" placeholder="Search tasks, descriptions or services…" aria-label="Search tasks"></label>
+      <div class="filters" id="priorityFilters" aria-label="Filter by priority"><button class="chip active" data-filter="all" aria-pressed="true">All priorities</button><button class="chip" data-filter="high" aria-pressed="false">High</button><button class="chip" data-filter="medium" aria-pressed="false">Medium</button><button class="chip" data-filter="low" aria-pressed="false">Low</button></div>
+      <button class="btn subtle" id="clearCompleted" type="button">Clear completed</button>
+      <button class="btn subtle" id="refreshBtn" type="button">↻ Refresh</button>
+    </section>
+
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <section class="board" id="board" aria-label="Kanban task board"><div class="loading">Loading tasks from your database…</div></section>
+    <footer><span>CloudOps Task Manager</span><span>Flask API · MySQL persistence · Drag and drop workflow</span></footer>
+  </main>
+
+  <dialog id="editDialog" class="edit-dialog">
+    <form id="editForm" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">TASK DETAILS</p><h2>Edit task</h2></div><button class="icon-btn" id="closeDialog" type="button" aria-label="Close">×</button></div>
+      <input id="editId" type="hidden">
+      <label>Task title<input id="editTitle" maxlength="160" required></label>
+      <label>Description<textarea id="editDescription" rows="3" maxlength="2000" placeholder="Add a few details…"></textarea></label>
+      <div class="form-pair"><label>Service<select id="editService"><option>EC2</option><option>S3</option><option>Lambda</option><option>IAM</option><option>VPC</option><option>CloudWatch</option><option>RDS</option><option>CI/CD</option><option>General</option></select></label><label>Priority<select id="editPriority"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label></div>
+      <div class="form-pair"><label>Status<select id="editStatus"><option value="todo">To do</option><option value="doing">In progress</option><option value="done">Done</option></select></label><label>Due date<input id="editDue" type="date"></label></div>
+      <div class="dialog-actions"><button class="btn subtle" id="cancelEdit" type="button">Cancel</button><button class="btn primary" type="submit">Save changes</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
