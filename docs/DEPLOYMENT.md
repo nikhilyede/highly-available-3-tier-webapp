@@ -188,7 +188,7 @@ Keep local state and plan files private. They may contain sensitive infrastructu
 
 ### AWS account mismatch
 
-The scripts are configured to verify the intended AWS account.
+The scripts display the active AWS account. An optional expected-account guard is available by setting EXPECTED_AWS_ACCOUNT_ID.
 
 Check:
 
