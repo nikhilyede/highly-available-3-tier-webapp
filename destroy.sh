@@ -75,7 +75,7 @@ fi
 
 # Terraform requires the variable even during destroy.
 # This temporary value is not used to update the database.
-export TF_VAR_db_password="${TF_VAR_db_password:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')}"
+export TF_VAR_db_password="${TF_VAR_db_password:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
 PLAN_FILE="$TF_DIR/destroy-$(date +%Y%m%d-%H%M%S).tfplan"
 

@@ -66,7 +66,7 @@ cd ~/highly-available-3-tier-webapp
 Generate a temporary database password:
 
 ```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
 ```
 
 Start the deployment:
@@ -220,7 +220,7 @@ aws sts get-caller-identity
 For deployment, generate a new value:
 
 ```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
 ```
 
 For destroy, the cleanup script generates a temporary value if one is not already available.

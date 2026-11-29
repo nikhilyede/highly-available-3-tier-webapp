@@ -216,7 +216,7 @@ The deployment script verifies the expected AWS account before proceeding.
 From the project root:
 
 ```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
 ```
 
 Do not print or commit this value.
