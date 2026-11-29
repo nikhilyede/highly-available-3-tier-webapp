@@ -7,6 +7,15 @@ TF_DIR="$PROJECT_DIR/terraform"
 EXPECTED_ACCOUNT_ID="${EXPECTED_AWS_ACCOUNT_ID:-}"
 DB_IDENTIFIER="ha-3tier-webapp-mysql"
 
+PLAN_FILE=""
+
+cleanup() {
+    if [[ -n "$PLAN_FILE" && -f "$PLAN_FILE" ]]; then
+        rm -f -- "$PLAN_FILE"
+    fi
+}
+trap cleanup EXIT
+
 echo "=============================================="
 echo "  HIGHLY AVAILABLE 3-TIER WEB APPLICATION"
 echo "  INFRASTRUCTURE CLEANUP"
@@ -113,7 +122,7 @@ read -r -p 'Type DESTROY to approve infrastructure cleanup: ' APPROVAL
 
 if [[ "$APPROVAL" != "DESTROY" ]]; then
     echo "Cleanup cancelled. No resources were destroyed."
-    echo "Saved plan: $PLAN_FILE"
+    echo "Temporary destroy plan will be removed."
     exit 0
 fi
 
