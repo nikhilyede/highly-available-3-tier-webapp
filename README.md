@@ -209,17 +209,9 @@ terraform version
 python3 --version
 ```
 
-The deployment script verifies the expected AWS account before proceeding.
+The deployment script verifies your AWS identity and supports an optional expected-account check using EXPECTED_AWS_ACCOUNT_ID.
 
-### Prepare the database password
-
-From the project root:
-
-```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-```
-
-Do not print or commit this value.
+The deployment script automatically generates the database password, Flask session secret, and administrator password hash. No manual password generation is needed.
 
 ### Start deployment
 
@@ -230,7 +222,7 @@ Do not print or commit this value.
 The script:
 
 1. Checks required tools and files.
-2. Verifies the AWS account.
+2. Verifies AWS identity and the optional expected-account guard.
 3. Packages the Flask application.
 4. Initializes Terraform.
 5. Validates the infrastructure configuration.
@@ -267,7 +259,7 @@ cd ~/highly-available-3-tier-webapp
 
 The cleanup script:
 
-1. Verifies the AWS account.
+1. Verifies AWS identity and the optional expected-account guard.
 2. Checks Terraform state.
 3. Generates a Terraform destroy plan.
 4. Displays the resources that will be deleted.

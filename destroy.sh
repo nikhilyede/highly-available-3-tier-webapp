@@ -4,7 +4,7 @@ umask 077
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$PROJECT_DIR/terraform"
-EXPECTED_ACCOUNT_ID="441627938502"
+EXPECTED_ACCOUNT_ID="${EXPECTED_AWS_ACCOUNT_ID:-}"
 DB_IDENTIFIER="ha-3tier-webapp-mysql"
 
 echo "=============================================="
@@ -31,14 +31,19 @@ echo "========== VERIFYING AWS ACCOUNT =========="
 
 ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 
-if [[ "$ACTUAL_ACCOUNT_ID" != "$EXPECTED_ACCOUNT_ID" ]]; then
+aws sts get-caller-identity --output table
+
+if [[ -n "$EXPECTED_ACCOUNT_ID" && "$ACTUAL_ACCOUNT_ID" != "$EXPECTED_ACCOUNT_ID" ]]; then
     echo "ERROR: AWS account mismatch."
     echo "Expected: $EXPECTED_ACCOUNT_ID"
     echo "Actual:   $ACTUAL_ACCOUNT_ID"
     exit 1
 fi
 
-aws sts get-caller-identity --output table
+if [[ -z "$EXPECTED_ACCOUNT_ID" ]]; then
+    echo "No optional account guard configured."
+    echo "Verify the displayed AWS account before approving destruction."
+fi
 
 if ! terraform state list >/dev/null 2>&1; then
     echo "ERROR: Terraform state is unavailable."

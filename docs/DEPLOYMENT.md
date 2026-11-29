@@ -43,15 +43,11 @@ Make sure:
 
 Check the AWS account:
 
-```bash
 aws sts get-caller-identity
-```
 
 Check the region:
 
-```bash
 aws configure get region
-```
 
 The Terraform configuration defaults to `us-east-1`.
 
@@ -59,21 +55,15 @@ The Terraform configuration defaults to `us-east-1`.
 
 From the repository root:
 
-```bash
 cd ~/highly-available-3-tier-webapp
-```
 
-Generate a temporary database password:
 
-```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-```
+
+The deployment script generates the database password, Flask session secret, and administrator password hash automatically. No manual password generation is required.
 
 Start the deployment:
 
-```bash
 ./deploy.sh
-```
 
 The script packages the application and creates a Terraform plan.
 
@@ -93,12 +83,14 @@ If you do not approve, the script exits without applying the plan.
 
 After deployment:
 
-```bash
 cd terraform
 terraform output -raw application_url
-```
 
 Open the returned URL in your browser.
+
+Open the application URL followed by `/login` to access the administrator login page.
+
+Sign in using the administrator username and password you entered during `./deploy.sh`. Keep these credentials private.
 
 The ALB currently uses HTTP. Avoid entering real or reused passwords until HTTPS and secure session-cookie settings are configured.
 
@@ -106,23 +98,15 @@ The ALB currently uses HTTP. Avoid entering real or reused passwords until HTTPS
 
 Useful checks include:
 
-```bash
 aws ec2 describe-instances \
   --filters "Name=tag:Project,Values=Highly-Available-3-Tier-WebApp" \
   --output table
-```
 
-```bash
 aws elbv2 describe-load-balancers --output table
-```
 
-```bash
 aws autoscaling describe-auto-scaling-groups --output table
-```
 
-```bash
 aws rds describe-db-instances --output table
-```
 
 Also verify:
 
@@ -135,17 +119,17 @@ Also verify:
 
 After the demonstration, return to the repository root:
 
-```bash
 cd ~/highly-available-3-tier-webapp
-```
 
 Run:
 
-```bash
 ./destroy.sh
-```
 
 The script creates and displays a destroy plan.
+
+Before continuing, the script displays your active AWS account. Verify that it is the account containing this project.
+
+For an additional account check, optionally set `EXPECTED_AWS_ACCOUNT_ID` to the AWS account ID you expect before running the cleanup script.
 
 Review the plan carefully. It should identify the infrastructure managed by this project's Terraform state.
 
@@ -165,9 +149,7 @@ This permanently deletes the database and its data.
 
 To retain a final snapshot:
 
-```bash
 ./destroy.sh --snapshot
-```
 
 The script generates a unique snapshot name and passes it to Terraform.
 
@@ -211,17 +193,12 @@ The scripts are configured to verify the intended AWS account.
 
 Check:
 
-```bash
 aws sts get-caller-identity
-```
 
 ### Terraform asks for a database password
 
 For deployment, generate a new value:
 
-```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-```
 
 For destroy, the cleanup script generates a temporary value if one is not already available.
 

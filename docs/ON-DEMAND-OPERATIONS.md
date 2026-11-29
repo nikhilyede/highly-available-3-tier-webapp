@@ -63,11 +63,7 @@ From the repository root:
 cd ~/highly-available-3-tier-webapp
 ```
 
-Generate a temporary database password:
-
-```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-```
+The deployment script automatically generates the database password, Flask session secret, and administrator password hash. No manual password generation is needed.
 
 Start the deployment:
 
@@ -207,7 +203,7 @@ Keep local state and plan files private. They may contain sensitive infrastructu
 
 ### AWS account mismatch
 
-The scripts are configured to verify the intended AWS account.
+The scripts display the active AWS account and support an optional expected-account guard using EXPECTED_AWS_ACCOUNT_ID.
 
 Check:
 
@@ -215,15 +211,9 @@ Check:
 aws sts get-caller-identity
 ```
 
-### Terraform asks for a database password
+### Deployment credentials
 
-For deployment, generate a new value:
-
-```bash
-export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-```
-
-For destroy, the cleanup script generates a temporary value if one is not already available.
+The deployment script generates the required credentials automatically. You do not need to set `TF_VAR_db_password` manually.
 
 ### Application is not opening
 

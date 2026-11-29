@@ -56,6 +56,31 @@ resource "aws_ssm_parameter" "db_password" {
   tags        = local.common_tags
 }
 
+# Application authentication secrets encrypted in Systems Manager.
+resource "aws_ssm_parameter" "app_secret_key" {
+  name        = "/${local.project_name}/app/secret-key"
+  description = "Flask application session secret"
+  type        = "SecureString"
+  value       = coalesce(var.app_secret_key, "UNCONFIGURED")
+  tags        = local.common_tags
+}
+
+resource "aws_ssm_parameter" "admin_username" {
+  name        = "/${local.project_name}/app/admin-username"
+  description = "Application administrator username"
+  type        = "SecureString"
+  value       = coalesce(var.admin_username, "UNCONFIGURED")
+  tags        = local.common_tags
+}
+
+resource "aws_ssm_parameter" "admin_password_hash" {
+  name        = "/${local.project_name}/app/admin-password-hash"
+  description = "Werkzeug hash of the application administrator password"
+  type        = "SecureString"
+  value       = coalesce(var.admin_password_hash, "UNCONFIGURED")
+  tags        = local.common_tags
+}
+
 module "vpc" {
   source = "./modules/vpc"
 
@@ -122,6 +147,9 @@ module "compute" {
 
   depends_on = [
     aws_s3_object.application,
-    aws_ssm_parameter.db_password
+    aws_ssm_parameter.db_password,
+    aws_ssm_parameter.app_secret_key,
+    aws_ssm_parameter.admin_username,
+    aws_ssm_parameter.admin_password_hash
   ]
 }

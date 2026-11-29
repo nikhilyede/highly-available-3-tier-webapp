@@ -26,3 +26,27 @@ variable "final_snapshot_identifier" {
   default     = null
   nullable    = true
 }
+
+variable "app_secret_key" {
+  description = "Generated Flask session secret. Set by deploy.sh."
+  type        = string
+  sensitive   = true
+  default     = null
+  nullable    = true
+}
+
+variable "admin_username" {
+  description = "Application administrator username. Set by deploy.sh."
+  type        = string
+  sensitive   = true
+  default     = null
+  nullable    = true
+}
+
+variable "admin_password_hash" {
+  description = "Werkzeug password hash for the application administrator. Set by deploy.sh."
+  type        = string
+  sensitive   = true
+  default     = null
+  nullable    = true
+}
