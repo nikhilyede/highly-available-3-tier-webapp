@@ -79,32 +79,37 @@ parameters = {
     "admin_password_hash": "/ha-3tier-webapp/app/admin-password-hash",
 }
 
-def aws(*args):
-    result = subprocess.run(
-        ["aws", *args, "--region", region],
-        text=True, capture_output=True
-    )
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip() or "AWS CLI command failed")
-    return result.stdout.strip()
-
 existing = {}
 missing = []
 
 for key, name in parameters.items():
-    count = int(aws(
-        "ssm", "describe-parameters",
-        "--parameter-filters", f"Key=Name,Option=Equals,Values={name}",
-        "--query", "length(Parameters)", "--output", "text"
-    ))
-    if count:
-        existing[key] = aws(
-            "ssm", "get-parameter",
-            "--name", name, "--with-decryption",
-            "--query", "Parameter.Value", "--output", "text"
+    result = subprocess.run(
+        [
+            "aws", "ssm", "get-parameter",
+            "--name", name,
+            "--with-decryption",
+            "--region", region,
+            "--output", "json"
+        ],
+        text=True,
+        capture_output=True
+    )
+
+    if result.returncode:
+        if "ParameterNotFound" in result.stderr:
+            missing.append(name)
+            continue
+
+        raise RuntimeError(
+            f"Cannot verify SSM parameter {name}: {result.stderr.strip()}"
         )
-    else:
-        missing.append(name)
+
+    try:
+        existing[key] = json.loads(result.stdout)["Parameter"]["Value"]
+    except (KeyError, ValueError) as exc:
+        raise RuntimeError(f"Invalid SSM response for {name}") from exc
+
+print(f"SSM credential check: {len(existing)} found, {len(missing)} missing.")
 
 if len(existing) == 4:
     values = existing
