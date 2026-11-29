@@ -211,7 +211,21 @@ python3 --version
 
 The deployment script verifies your AWS identity and supports an optional expected-account check using EXPECTED_AWS_ACCOUNT_ID.
 
-During deployment, you create your own administrator username and password (minimum 12 characters) and confirm the password. The script automatically generates the database password and Flask session secret, and securely hashes your administrator password. Use the username and password you created at the application /login page. These are not your AWS or GitHub credentials. Keep them private.
+### Administrator Login – First-Time Setup
+
+During the first deployment, you create the administrator credentials used to manage the application.
+
+When `deploy.sh` prompts you:
+
+1. `Administrator username:` — enter your chosen username.
+2. `Administrator password (minimum 12 characters):` — enter a password of at least 12 characters. Your input is hidden.
+3. `Confirm administrator password:` — enter the same password again.
+
+The script securely hashes your password and automatically generates the database password and Flask session secret. Your plaintext administrator password is not written to the application package.
+
+**Important:** Keep your administrator username and password safe. The script cannot retrieve your password later. These credentials are separate from your AWS and GitHub credentials.
+
+After deployment, open your application URL followed by `/login` and sign in using the credentials you created.
 
 ### Start deployment
 

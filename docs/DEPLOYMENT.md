@@ -57,7 +57,7 @@ The Terraform configuration defaults to `us-east-1`.
 
 ## 4. Deploy
 
-Run the following commands from the repository root. The script generates the database password and Flask session secret automatically. During deployment, you create your own administrator username and password (minimum 12 characters). The script securely hashes your password; it does not generate your plaintext administrator password.
+Run the following commands from the repository root. During first-time deployment, create your administrator username, enter a password of at least 12 characters, and confirm it when prompted. Password input is hidden. The script securely hashes your password and automatically generates the database password and Flask session secret. Keep your administrator credentials safe; the password cannot be retrieved later. These are not your AWS or GitHub credentials.
 
 Start the deployment:
 
