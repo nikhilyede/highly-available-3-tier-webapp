@@ -225,19 +225,23 @@ The deployment script verifies your AWS identity and supports an optional expect
 
 ### Administrator Login – First-Time Setup
 
-During the first deployment, you create the administrator credentials used to manage the application.
+During the first deployment, if the required credentials do not already exist in AWS Systems Manager Parameter Store (SSM), `deploy.sh` asks you to create them:
 
-When `deploy.sh` prompts you:
+1. Enter your administrator username.
+2. Enter a password of at least 12 characters (input is hidden).
+3. Confirm your password.
 
-1. `Administrator username:` — enter your chosen username.
-2. `Administrator password (minimum 12 characters):` — enter a password of at least 12 characters. Your input is hidden.
-3. `Confirm administrator password:` — enter the same password again.
+The script securely hashes your administrator password and automatically generates the database password and Flask session secret.
 
-The script securely hashes your password and automatically generates the database password and Flask session secret. Your plaintext administrator password is not written to the application package.
+**Subsequent deployments:** If all four required SSM parameters exist, the script automatically reuses them. It does not ask you to create new administrator credentials.
 
-**Important:** Keep your administrator username and password safe. The script cannot retrieve your password later. These credentials are separate from your AWS and GitHub credentials.
+If only some required parameters exist, deployment stops and reports the missing parameters rather than silently replacing credentials.
 
-After deployment, open your application URL followed by `/login` and sign in using the credentials you created.
+The `destroy.sh` script preserves these credentials in SSM so they can be reused when you deploy again.
+
+Keep your administrator username and password safe. The original password cannot be retrieved from SSM because only its hash is stored.
+
+After deployment, open your application URL followed by `/login` and sign in with your existing administrator credentials.
 
 ### Start deployment
 

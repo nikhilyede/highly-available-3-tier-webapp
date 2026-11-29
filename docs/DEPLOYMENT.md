@@ -57,7 +57,17 @@ The Terraform configuration defaults to `us-east-1`.
 
 ## 4. Deploy
 
-Run the following commands from the repository root. During first-time deployment, create your administrator username, enter a password of at least 12 characters, and confirm it when prompted. Password input is hidden. The script securely hashes your password and automatically generates the database password and Flask session secret. Keep your administrator credentials safe; the password cannot be retrieved later. These are not your AWS or GitHub credentials.
+Run the following commands from the repository root.
+
+During the first deployment, if the required credentials do not already exist in AWS Systems Manager Parameter Store (SSM), `deploy.sh` asks you to create an administrator username and password (minimum 12 characters) and confirm the password. Password input is hidden.
+
+The script securely hashes your administrator password and automatically generates the database password and Flask session secret.
+
+**Subsequent deployments:** If all four required SSM parameters exist, `deploy.sh` automatically reuses them without asking you to create new administrator credentials. If only some parameters exist, deployment stops and reports the missing parameters rather than silently replacing credentials.
+
+The `destroy.sh` script preserves these credentials in SSM so they can be reused during a later deployment. The original administrator password cannot be retrieved because only its hash is stored.
+
+Keep your administrator credentials safe. They are separate from your AWS and GitHub credentials.
 
 Start the deployment:
 
