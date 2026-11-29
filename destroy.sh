@@ -5,6 +5,8 @@ umask 077
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$PROJECT_DIR/terraform"
 EXPECTED_ACCOUNT_ID="${EXPECTED_AWS_ACCOUNT_ID:-}"
+AWS_REGION="${AWS_REGION:-us-east-1}"
+export AWS_REGION
 DB_IDENTIFIER="ha-3tier-webapp-mysql"
 
 PLAN_FILE=""
@@ -91,13 +93,63 @@ fi
 # This temporary value is not used to update the database.
 export TF_VAR_db_password="${TF_VAR_db_password:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
-PLAN_FILE="$TF_DIR/destroy-$(date +%Y%m%d-%H%M%S).tfplan"
-
 echo
-echo "========== GENERATING DESTROY PLAN =========="
+echo "========== TERRAFORM INIT AND VALIDATION =========="
 
 terraform init -input=false
 terraform validate
+
+echo
+echo "========== VERIFY SSM PARAMETERS TO PRESERVE =========="
+
+SSM_ENTRIES=(
+    "aws_ssm_parameter.db_password:/ha-3tier-webapp/database/password"
+    "aws_ssm_parameter.app_secret_key:/ha-3tier-webapp/app/secret-key"
+    "aws_ssm_parameter.admin_username:/ha-3tier-webapp/app/admin-username"
+    "aws_ssm_parameter.admin_password_hash:/ha-3tier-webapp/app/admin-password-hash"
+)
+
+for entry in "${SSM_ENTRIES[@]}"; do
+    parameter="${entry#*:}"
+    if ! aws ssm get-parameter --name "$parameter" --region "$AWS_REGION" \
+        --query 'Parameter.Name' --output text >/dev/null 2>&1; then
+        echo "ERROR: Required SSM parameter is missing or inaccessible:"
+        echo "  $parameter"
+        echo "No Terraform state changes or destruction performed."
+        exit 1
+    fi
+    echo "Verified: $parameter"
+done
+
+echo
+echo "The four SSM credentials will be preserved in AWS."
+echo "The infrastructure destroy plan will be generated after"
+echo "detaching these parameters from Terraform state."
+echo
+read -r -p 'Type PRESERVE to continue to destroy-plan review: ' FIRST_APPROVAL
+
+if [[ "$FIRST_APPROVAL" != "PRESERVE" ]]; then
+    echo "Cancelled. No state changes or destruction performed."
+    exit 0
+fi
+
+echo
+echo "========== PRESERVE SSM PARAMETERS =========="
+
+for entry in "${SSM_ENTRIES[@]}"; do
+    address="${entry%%:*}"
+    if terraform state list | grep -Fxq "$address"; then
+        terraform state rm "$address"
+        echo "Detached from Terraform state: $address"
+    else
+        echo "Not currently tracked (will remain in AWS): $address"
+    fi
+done
+
+PLAN_FILE="$TF_DIR/destroy-$(date +%Y%m%d-%H%M%S).tfplan"
+
+echo
+echo "========== GENERATING FINAL DESTROY PLAN =========="
 
 terraform plan \
     -destroy \
@@ -106,23 +158,25 @@ terraform plan \
     "${SNAPSHOT_ARGS[@]}"
 
 echo
-echo "========== DESTROY PLAN REVIEW =========="
+echo "========== FINAL DESTROY PLAN REVIEW =========="
 terraform show -no-color "$PLAN_FILE"
 
 echo
 echo "WARNING: This operation deletes AWS infrastructure."
+echo "The four SSM credential parameters are excluded and will remain in AWS."
 if [[ -n "$SNAPSHOT_ID" ]]; then
-    echo "The final RDS snapshot will remain and may incur storage charges."
+    echo "The final RDS snapshot will be retained and may incur storage charges."
 else
     echo "The RDS database and its data will be permanently deleted."
 fi
 
 echo
-read -r -p 'Type DESTROY to approve infrastructure cleanup: ' APPROVAL
+read -r -p 'Type DESTROY to apply this final plan: ' APPROVAL
 
 if [[ "$APPROVAL" != "DESTROY" ]]; then
-    echo "Cleanup cancelled. No resources were destroyed."
-    echo "Temporary destroy plan will be removed."
+    echo "Destruction cancelled. AWS infrastructure was not destroyed."
+    echo "The SSM parameters remain in AWS but are now detached from Terraform state."
+    echo "The next deployment will import them automatically."
     exit 0
 fi
 
