@@ -6,6 +6,18 @@ An AWS-hosted web application demonstrating a highly available three-tier archit
 
 This project is not intended to run continuously. AWS infrastructure is created when a demonstration is required and destroyed afterwards to reduce ongoing costs.
 
+
+## Quick Start & Documentation
+
+| Action | Guide |
+|---|---|
+| Deploy AWS infrastructure | [Deployment Guide](docs/DEPLOYMENT.md) |
+| Destroy AWS infrastructure | [Destroy Instructions](#8-destroy-the-infrastructure) |
+| Manage on-demand operations | [Operations Guide](docs/ON-DEMAND-OPERATIONS.md) |
+| Understand the AWS architecture | [Architecture Guide](docs/ARCHITECTURE.md) |
+
+**Important:** This project uses on-demand AWS infrastructure. Deploy only when needed and destroy resources after demonstrations to reduce ongoing costs.
+
 ---
 
 ## 1. Project Overview
