@@ -67,9 +67,14 @@ resource "aws_iam_role_policy" "application" {
         Resource = "arn:aws:s3:::${var.artifact_bucket_name}"
       },
       {
-        Effect   = "Allow"
-        Action   = ["ssm:GetParameter"]
-        Resource = "arn:aws:ssm:${var.aws_region}:*:parameter${var.db_password_parameter_name}"
+        Effect = "Allow"
+        Action = ["ssm:GetParameter"]
+        Resource = [
+          "arn:aws:ssm:${var.aws_region}:*:parameter${var.db_password_parameter_name}",
+          "arn:aws:ssm:${var.aws_region}:*:parameter/${var.project_name}/app/secret-key",
+          "arn:aws:ssm:${var.aws_region}:*:parameter/${var.project_name}/app/admin-username",
+          "arn:aws:ssm:${var.aws_region}:*:parameter/${var.project_name}/app/admin-password-hash"
+        ]
       },
       {
         Effect   = "Allow"
@@ -91,7 +96,9 @@ resource "aws_iam_role_policy" "application" {
           "elasticloadbalancing:DescribeLoadBalancers",
           "elasticloadbalancing:DescribeTargetGroups",
           "elasticloadbalancing:DescribeTargetHealth",
-          "rds:DescribeDBInstances"
+          "rds:DescribeDBInstances",
+          "sns:ListTopics",
+          "sns:ListSubscriptionsByTopic"
         ]
         Resource = "*"
       }
@@ -114,7 +121,8 @@ resource "aws_launch_template" "application" {
 
   user_data = base64encode(<<-USERDATA
     #!/bin/bash
-    set -euxo pipefail
+    set -euo pipefail
+    set +x
     exec > >(tee /var/log/cloudapp-bootstrap.log | logger -t cloudapp-bootstrap -s 2>/dev/console) 2>&1
 
     dnf install -y python3.11 python3.11-pip unzip awscli-2
@@ -129,6 +137,9 @@ resource "aws_launch_template" "application" {
     venv/bin/pip install -r requirements.txt
 
     export DB_PASSWORD="$(aws ssm get-parameter --name "${var.db_password_parameter_name}" --with-decryption --query Parameter.Value --output text --region ${var.aws_region})"
+    export SECRET_KEY="$(aws ssm get-parameter --name "/${var.project_name}/app/secret-key" --with-decryption --query Parameter.Value --output text --region ${var.aws_region})"
+    export ADMIN_USERNAME="$(aws ssm get-parameter --name "/${var.project_name}/app/admin-username" --with-decryption --query Parameter.Value --output text --region ${var.aws_region})"
+    export ADMIN_PASSWORD_HASH="$(aws ssm get-parameter --name "/${var.project_name}/app/admin-password-hash" --with-decryption --query Parameter.Value --output text --region ${var.aws_region})"
     export DB_HOST="${var.db_host}"
     export DB_PORT="${var.db_port}"
     export DB_NAME="${var.db_name}"
@@ -139,7 +150,10 @@ resource "aws_launch_template" "application" {
     from dotenv import set_key
 
     path = "/opt/cloudapp/.env"
-    for key in ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+    for key in (
+        "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD",
+        "SECRET_KEY", "ADMIN_USERNAME", "ADMIN_PASSWORD_HASH"
+    ):
         set_key(path, key, os.environ[key])
     PYTHON
 

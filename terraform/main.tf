@@ -125,24 +125,3 @@ module "compute" {
     aws_ssm_parameter.db_password
   ]
 }
-
-
-# CloudWatch alarm for high CPU utilization across the application ASG.
-# The existing AWS alarm must be imported into Terraform state before management.
-resource "aws_cloudwatch_metric_alarm" "high_cpu" {
-  alarm_name          = "High CPU Usage"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 1
-  metric_name         = "CPUUtilization"
-  namespace           = "AWS/EC2"
-  period              = 300
-  statistic           = "Average"
-  threshold           = 80
-  actions_enabled     = true
-
-  alarm_actions = [var.alarm_sns_topic_arn]
-
-  dimensions = {
-    AutoScalingGroupName = module.compute.autoscaling_group_name
-  }
-}

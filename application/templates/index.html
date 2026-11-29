@@ -20,7 +20,7 @@
     <div class="top-actions">
       <div class="live-pill"><i></i><span>LIVE MONITORING</span></div>
       <span class="clock" id="clock">--:--:--</span>
-      <label class="region-control"><span>Region</span><select id="region" aria-label="AWS region"><option value="all">All regions</option><option>us-east-1</option><option>ap-south-1</option><option>eu-west-1</option></select></label>
+      <label class="region-control"><span>Region</span><select id="region" aria-label="AWS region"><option value="all">All regions</option><option value="us-east-1" selected>us-east-1</option><option>ap-south-1</option><option>eu-west-1</option></select></label>
       <button class="btn btn-ghost" id="refreshDashboard" type="button"><span class="refresh-icon">↻</span> Refresh</button>
       <a class="btn btn-primary" href="/tasks">Task Manager <span>↗</span></a>
       <button class="theme-toggle" id="theme" type="button" aria-label="Toggle color theme">◐</button>
@@ -89,5 +89,8 @@
   <footer class="footer"><span>CloudOps · AWS Infrastructure Dashboard</span><span>Flask · Boto3 · CloudWatch · MySQL</span></footer>
 </div>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
+
+<div id="cloudops-auth" style="position:fixed;right:16px;bottom:16px;z-index:99999;background:Canvas;color:CanvasText;border:1px solid #888;border-radius:9px;padding:9px 12px;font:13px system-ui;box-shadow:0 2px 12px #0003"><span id="cloudops-auth-state">Public read-only</span> <a id="cloudops-login" href="/login" style="margin-left:8px">Admin login</a><form id="cloudops-logout" method="post" action="/logout" style="display:none;margin:0 0 0 8px"><input type="hidden" name="csrf_token" id="cloudops-csrf"><button type="submit">Log out</button></form></div>
+<script>(async()=>{try{const r=await fetch('/api/auth/status',{credentials:'same-origin'});const s=await r.json();if(s.authenticated){document.getElementById('cloudops-auth-state').textContent='Admin: '+(s.username||'signed in');document.getElementById('cloudops-login').style.display='none';document.getElementById('cloudops-logout').style.display='inline';document.getElementById('cloudops-csrf').value=s.csrf_token;window.CLOUDOPS_CSRF_TOKEN=s.csrf_token;} }catch(e){}})();</script>
 </body>
 </html>

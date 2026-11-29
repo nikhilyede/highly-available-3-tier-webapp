@@ -9,6 +9,8 @@
   let priorityFilter = "all";
   let searchText = "";
   let draggedId = null;
+  let isAdmin = false;
+  let csrfToken = "";
   const $ = id => document.getElementById(id);
   const api = "/api/tasks";
 
@@ -30,7 +32,12 @@
   async function request(url, options = {}) {
     const response = await fetch(url, {
       ...options,
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+      headers: {
+        "Content-Type": "application/json",
+        ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
+        ...(options.headers || {})
+      },
+      credentials: "same-origin"
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
@@ -79,17 +86,17 @@
         const due = task.due_date
           ? `<span class="due ${isLate(task) ? "late" : ""}">${isLate(task) ? "Overdue · " : "Due · "}${escapeHtml(task.due_date)}</span>`
           : "";
-        html += `<article class="task-card ${escapeHtml(task.priority)} ${task.status === "done" ? "done" : ""}" draggable="true" data-id="${task.id}">
+        html += `<article class="task-card ${escapeHtml(task.priority)} ${task.status === "done" ? "done" : ""}" draggable="${isAdmin ? "true" : "false"}" data-id="${task.id}">
           <p class="task-title">${escapeHtml(task.title)}</p>
           ${task.description ? `<p class="task-description">${escapeHtml(task.description)}</p>` : ""}
           <div class="meta"><span class="tag">${escapeHtml(task.service)}</span>
           <span class="priority ${escapeHtml(task.priority)}">${escapeHtml(task.priority)} priority</span>${due}</div>
-          <div class="card-actions">
+          ${isAdmin ? `<div class="card-actions">
             <button type="button" data-action="edit">Edit</button>
             ${task.status !== "todo" ? '<button type="button" data-action="left" aria-label="Move left">←</button>' : ""}
             ${task.status !== "done" ? '<button type="button" data-action="right" aria-label="Move right">→</button>' : ""}
             <button type="button" class="delete" data-action="delete">Delete</button>
-          </div></article>`;
+          </div>` : ""}</article>`;
       });
       section.innerHTML = html;
       board.appendChild(section);
@@ -109,6 +116,35 @@
     $("editStatus").value = task.status;
     $("editDue").value = task.due_date || "";
     $("editDialog").showModal();
+  }
+
+  async function initializeAccess() {
+    try {
+      const response = await fetch("/api/auth/status", { credentials: "same-origin" });
+      const state = await response.json();
+      isAdmin = response.ok && state.authenticated === true;
+      csrfToken = typeof state.csrf_token === "string" ? state.csrf_token : "";
+      const composer = document.querySelector(".composer");
+      const clearButton = $("clearCompleted");
+      const editDialog = $("editDialog");
+      if (composer) composer.hidden = !isAdmin;
+      if (clearButton) clearButton.hidden = !isAdmin;
+      if (editDialog) editDialog.hidden = !isAdmin;
+      const authState = $("cloudops-auth-state");
+      const loginLink = $("cloudops-login");
+      const logoutForm = $("cloudops-logout");
+      const logoutToken = $("cloudops-csrf");
+      if (authState) authState.textContent = isAdmin ? `Admin: ${state.username || "signed in"}` : "Public read-only";
+      if (loginLink) loginLink.style.display = isAdmin ? "none" : "inline";
+      if (logoutForm) logoutForm.style.display = isAdmin ? "inline" : "none";
+      if (logoutToken) logoutToken.value = csrfToken;
+      window.CLOUDOPS_CSRF_TOKEN = csrfToken;
+    } catch (_) {
+      isAdmin = false;
+      const composer = document.querySelector(".composer");
+      if (composer) composer.hidden = true;
+      if ($("clearCompleted")) $("clearCompleted").hidden = true;
+    }
   }
 
   $("addForm").addEventListener("submit", async event => {
@@ -156,7 +192,7 @@
 
   $("board").addEventListener("dragstart", event => {
     const card = event.target.closest(".task-card");
-    if (!card) return;
+    if (!isAdmin || !card) return;
     draggedId = Number(card.dataset.id);
     card.classList.add("dragging");
     event.dataTransfer.effectAllowed = "move";
@@ -174,7 +210,7 @@
   });
   $("board").addEventListener("drop", async event => {
     const column = event.target.closest(".column");
-    if (!column || !draggedId) return;
+    if (!isAdmin || !column || !draggedId) return;
     event.preventDefault();
     const id = draggedId;
     draggedId = null;
@@ -250,5 +286,5 @@
     $("themeBtn").textContent = "☀ Theme";
     try { localStorage.setItem("cloudops-theme", "dark"); } catch (_) {}
   }
-  loadTasks();
+  initializeAccess().then(() => loadTasks());
 })();

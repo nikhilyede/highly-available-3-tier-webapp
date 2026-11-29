@@ -248,7 +248,11 @@
         metricParts.push("Period: " + alarm.period + "s");
       }
       if (alarm.threshold !== undefined && alarm.threshold !== null) {
-        metricParts.push("Threshold: " + alarm.threshold + "%");
+        const thresholdUnit =
+          alarm.namespace === "AWS/EC2" && alarm.metric_name === "CPUUtilization"
+            ? "%"
+            : "";
+        metricParts.push("Threshold: " + alarm.threshold + thresholdUnit);
       }
 
       if (Array.isArray(alarm.dimensions) && alarm.dimensions.length) {
@@ -321,36 +325,51 @@
     setText("kSubnet", infra.subnet_count ?? "—");
     setText(
       "kVpc",
-      infra.vpc ? infra.vpc.id : "Not deployed in this region"
+      infra.vpc ? (infra.vpc.state || "Available") : "Not deployed"
     );
 
     if (infra.vpc) {
-      addInfoRow(container, "VPC ID", infra.vpc.id);
-      addInfoRow(container, "CIDR block", infra.vpc.cidr);
-      addInfoRow(container, "VPC state", infra.vpc.state, "good");
+      const networkDetails = [infra.vpc.state, infra.vpc.cidr]
+        .filter(Boolean).join(" · ");
+      addInfoRow(container, "VPC network", networkDetails || "Available", "good");
+      if (infra.vpc.id) addInfoRow(container, "VPC ID", infra.vpc.id);
     } else {
       addInfoRow(container, "VPC", "Not deployed in this region", "warn");
     }
 
-    addInfoRow(container, "Subnets", infra.subnet_count);
+    addInfoRow(container, "Subnets", infra.subnet_count ?? 0);
     addInfoRow(
       container,
       "Availability zones",
-      [...new Set((infra.subnets || []).map(s => s.az))].join(", ")
+      [...new Set((infra.subnets || []).map(s => s.az).filter(Boolean))].join(", ") || "—"
     );
 
-    addInfoRow(
-      container,
-      "Internet Gateway",
-      infra.internet_gateway
-        ? infra.internet_gateway.id + " · " + infra.internet_gateway.state
-        : "Not found",
-      infra.internet_gateway ? "good" : "bad"
-    );
+    const subnetDetails = (infra.subnets || []).map(s => {
+      const parts = [s.az, s.public === true ? "Public" :
+        s.public === false ? "Private" : null,
+        s.available_ips !== undefined ? s.available_ips + " IPs available" : null,
+        s.cidr].filter(Boolean);
+      return parts.join(" · ");
+    }).filter(Boolean);
+
+    if (subnetDetails.length) {
+      addInfoRow(container, "Subnet layout", subnetDetails.join(" | "));
+    }
+
+    if (infra.internet_gateway) {
+      addInfoRow(
+        container,
+        "Internet Gateway",
+        [infra.internet_gateway.state, infra.internet_gateway.id]
+          .filter(Boolean).join(" · "),
+        "good"
+      );
+    } else {
+      addInfoRow(container, "Internet Gateway", "Not found", "warn");
+    }
 
     const nat = infra.nat_gateways || [];
     const natAvailable = nat.filter(n => n.state === "available").length;
-
     addInfoRow(
       container,
       "NAT Gateways",
@@ -360,57 +379,46 @@
 
     if (infra.autoscaling) {
       const asg = infra.autoscaling;
-      addInfoRow(container, "Auto Scaling Group", asg.name);
+      addInfoRow(container, "Auto Scaling Group", asg.name || "Available");
       addInfoRow(
         container,
         "Capacity",
-        asg.in_service + " in service · desired " + asg.desired
+        (asg.in_service ?? "—") + " in service · desired " + (asg.desired ?? "—")
       );
       addInfoRow(
         container,
         "Min / Desired / Max",
-        asg.min + " / " + asg.desired + " / " + asg.max
+        [asg.min, asg.desired, asg.max].map(v => v ?? "—").join(" / ")
       );
     } else {
       addInfoRow(container, "Auto Scaling Group", "Not deployed in this region", "warn");
     }
 
     if (infra.s3) {
-      addInfoRow(container, "Artifact bucket", infra.s3.bucket);
-      addInfoRow(
-        container,
-        "S3 objects",
-        infra.s3.object_count + " object(s)"
-      );
+      addInfoRow(container, "Artifact storage", infra.s3.bucket || infra.s3.region || "Available");
+      if (infra.s3.region) addInfoRow(container, "Storage region", infra.s3.region);
+      addInfoRow(container, "S3 objects", (infra.s3.object_count ?? 0) + " object(s)");
 
       const artifact = (infra.s3.objects || []).find(
         object => object.key === "application.zip"
       );
-
-      addInfoRow(
-        container,
-        "Application package",
-        artifact
-          ? artifact.key + " · " +
-            (artifact.size_bytes / 1024).toFixed(1) + " KB"
-          : "application.zip not found",
-        artifact ? "good" : "warn"
-      );
+      if (artifact) {
+        addInfoRow(
+          container,
+          "Application package",
+          artifact.key + " · " + (artifact.size_bytes / 1024).toFixed(1) + " KB",
+          "good"
+        );
+      }
     } else {
-      addInfoRow(container, "S3 artifact bucket", "Not deployed in this region", "warn");
+      addInfoRow(container, "Artifact storage", "Not deployed in this region", "warn");
     }
 
     (infra.errors || []).forEach(error => {
-      addInfoRow(
-        container,
-        error.service + " API",
-        error.message,
-        "bad"
-      );
+      addInfoRow(container, error.service + " API", error.message, "bad");
     });
   }
-
-  function renderServices(infra) {
+  function renderServices(infra, snsTopics = []) {
     const container = $("services");
     container.replaceChildren();
 
@@ -420,31 +428,39 @@
     }
 
     const db = infra.rds;
-
     if (db) {
-      addInfoRow(container, "Database", db.id);
-      addInfoRow(container, "Engine", db.engine + " " + db.version);
+      if (db.id) addInfoRow(container, "Database identifier", db.id);
+      addInfoRow(
+        container,
+        "Database engine",
+        [db.engine, db.version].filter(Boolean).join(" ") || "—"
+      );
       addInfoRow(
         container,
         "RDS status",
-        db.status,
+        db.status || "Unknown",
         db.status === "available" ? "good" : "warn"
       );
-      addInfoRow(container, "Instance class", db.class);
-      addInfoRow(container, "Endpoint", db.endpoint);
-      addInfoRow(container, "Port", db.port);
-      addInfoRow(
-        container,
-        "Multi-AZ",
-        db.multi_az ? "Enabled" : "Disabled",
-        db.multi_az ? "good" : "warn"
-      );
-      addInfoRow(
-        container,
-        "Storage encryption",
-        db.storage_encrypted ? "Enabled" : "Disabled",
-        db.storage_encrypted ? "good" : "warn"
-      );
+      if (db.class) addInfoRow(container, "Instance class", db.class);
+      if (db.endpoint) addInfoRow(container, "Endpoint", db.endpoint);
+      if (db.port) addInfoRow(container, "Port", db.port);
+
+      if (db.multi_az !== undefined) {
+        addInfoRow(
+          container,
+          "Multi-AZ",
+          db.multi_az ? "Enabled" : "Disabled",
+          db.multi_az ? "good" : "warn"
+        );
+      }
+      if (db.storage_encrypted !== undefined) {
+        addInfoRow(
+          container,
+          "Storage encryption",
+          db.storage_encrypted ? "Enabled" : "Disabled",
+          db.storage_encrypted ? "good" : "warn"
+        );
+      }
     } else {
       addInfoRow(container, "RDS database", "Not deployed in this region", "warn");
     }
@@ -454,70 +470,39 @@
       addInfoRow(
         container,
         "Auto Scaling health",
-        asg.in_service + " / " + asg.desired + " in service",
+        (asg.in_service ?? "—") + " / " + (asg.desired ?? "—") + " in service",
         asg.in_service >= asg.desired ? "good" : "warn"
       );
-      addInfoRow(container, "Health check type", asg.health);
+      if (asg.health) addInfoRow(container, "Health check type", asg.health);
     }
 
     const parameter = infra.ssm_parameter;
     if (parameter) {
-      addInfoRow(
-        container,
-        "SSM parameter",
-        parameter.name
-      );
-      addInfoRow(
-        container,
-        "Parameter type",
-        parameter.type
-      );
+      if (parameter.name) addInfoRow(container, "SSM parameter", parameter.name);
+      if (parameter.type) addInfoRow(container, "Parameter type", parameter.type);
       addInfoRow(
         container,
         "Parameter availability",
         parameter.available ? "Available" : "Unavailable",
         parameter.available ? "good" : "bad"
       );
-      addInfoRow(
-        container,
-        "Parameter version",
-        parameter.version
-      );
+    }
+
+    const topics = Array.isArray(snsTopics) ? snsTopics : [];
+    addInfoRow(container, "SNS topics", topics.length);
+
+    if (topics.length) {
+      topics.forEach(topic => {
+        const details = [
+          topic.region,
+          (topic.subscription_count ?? 0) + " subscription(s)"
+        ].filter(Boolean).join(" · ");
+        addInfoRow(container, topic.name || "SNS topic", details);
+      });
     } else {
-      addInfoRow(container, "SSM parameter", "Not deployed in this region", "warn");
-    }
-
-    addInfoRow(
-      container,
-      "Monitoring region",
-      infra.region
-    );
-  }
-
-  async function refreshApplicationHealth() {
-    const indicator = $("appHealth");
-
-    try {
-      const response = await fetch("/api/status", { cache: "no-store" });
-      if (!response.ok) throw new Error("Application status unavailable");
-
-      const data = await response.json();
-      const appStatus = data.application?.status || "unknown";
-      const dbStatus = data.database?.status || "unknown";
-
-      indicator.textContent =
-        "App: " + appStatus + " · MySQL: " + dbStatus;
-      const healthy = appStatus === "running" && dbStatus === "connected";
-      indicator.textContent = healthy ? "Application healthy · MySQL connected" : "Application or database needs attention";
-      indicator.className = "app-health";
-      indicator.closest(".status-summary")?.classList.toggle("is-ok", healthy);
-      indicator.closest(".status-summary")?.classList.toggle("is-fail", !healthy);
-    } catch (error) {
-      indicator.textContent = "Application health unavailable";
-      indicator.closest(".status-summary")?.classList.add("is-fail");
+      addInfoRow(container, "SNS notifications", "No topics found in this region");
     }
   }
-
   function buildCpuSeries() {
     if (!lastData) return [];
     const instances = lastData.ec2.filter(instance => instance.state === "running");
@@ -716,7 +701,7 @@
     );
 
     renderInfrastructure(data.infrastructure);
-    renderServices(data.infrastructure);
+    renderServices(data.infrastructure, data.sns_topics || []);
     updateChart();
 
     log(
@@ -734,13 +719,14 @@
     }
   }
 
-  async function refresh() {
+  async function refresh(forceRefresh = false) {
     const requestId = ++requestSequence;
     const selectedRegion = $("region").value;
 
     try {
       const response = await fetch(
-        "/api/aws/overview?region=" + encodeURIComponent(selectedRegion),
+        "/api/aws/overview?region=" + encodeURIComponent(selectedRegion) +
+          (forceRefresh ? "&refresh=1" : ""),
         { cache: "no-store" }
       );
 
@@ -827,7 +813,7 @@
     const button = $("refreshDashboard");
     button.disabled = true;
     button.classList.add("is-loading");
-    refresh().finally(() => {
+    refresh(true).finally(() => {
       button.disabled = false;
       button.classList.remove("is-loading");
     });

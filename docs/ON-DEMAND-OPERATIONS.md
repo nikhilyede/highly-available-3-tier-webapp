@@ -1,0 +1,249 @@
+# On-Demand Deployment and Cleanup Guide
+
+## 1. Purpose
+
+This project uses AWS resources that can generate ongoing costs.
+
+The recommended approach is to create the infrastructure only when a live demonstration is required and destroy it afterwards.
+
+The GitHub repository remains available even when the AWS environment is deleted.
+
+## 2. What gets created?
+
+Terraform provisions the following infrastructure:
+
+| Component | Purpose |
+|---|---|
+| VPC | Isolated AWS network |
+| Internet Gateway | Internet connectivity for public subnets |
+| Public subnets | Host the public load balancer and NAT Gateways |
+| Application subnets | Host private EC2 application instances |
+| Database subnets | Host the private RDS database |
+| NAT Gateways | Allow private instances to access external services |
+| Application Load Balancer | Distributes incoming application requests |
+| EC2 Auto Scaling Group | Maintains application instance capacity |
+| RDS MySQL | Stores application data |
+| S3 | Stores the application deployment package |
+| IAM | Controls application access to AWS services |
+| Systems Manager | Stores sensitive application parameters |
+| Security Groups | Control traffic between architecture tiers |
+
+The design uses two Availability Zones.
+
+## 3. Before deployment
+
+Make sure:
+
+- AWS CLI is configured.
+- You are using the intended AWS account.
+- Terraform and Python are installed.
+- The project files are present.
+- You have reviewed the expected AWS costs.
+- No previous Terraform state or resources have been removed manually.
+
+Check the AWS account:
+
+```bash
+aws sts get-caller-identity
+```
+
+Check the region:
+
+```bash
+aws configure get region
+```
+
+The Terraform configuration defaults to `us-east-1`.
+
+## 4. Deploy
+
+From the repository root:
+
+```bash
+cd ~/highly-available-3-tier-webapp
+```
+
+Generate a temporary database password:
+
+```bash
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+```
+
+Start the deployment:
+
+```bash
+./deploy.sh
+```
+
+The script packages the application and creates a Terraform plan.
+
+Read the plan before approving it.
+
+The script will request:
+
+```text
+Type DEPLOY to approve deployment:
+```
+
+Type `DEPLOY` only when you want to create the AWS resources.
+
+If you do not approve, the script exits without applying the plan.
+
+## 5. Access the application
+
+After deployment:
+
+```bash
+cd terraform
+terraform output -raw application_url
+```
+
+Open the returned URL in your browser.
+
+The ALB currently uses HTTP. Avoid entering real or reused passwords until HTTPS and secure session-cookie settings are configured.
+
+## 6. Verify the deployment
+
+Useful checks include:
+
+```bash
+aws ec2 describe-instances \
+  --filters "Name=tag:Project,Values=Highly-Available-3-Tier-WebApp" \
+  --output table
+```
+
+```bash
+aws elbv2 describe-load-balancers --output table
+```
+
+```bash
+aws autoscaling describe-auto-scaling-groups --output table
+```
+
+```bash
+aws rds describe-db-instances --output table
+```
+
+Also verify:
+
+- The application URL opens.
+- The load balancer reports healthy targets.
+- The dashboard displays AWS monitoring information.
+- The Task Manager can save and retrieve records.
+
+## 7. Destroy the deployment
+
+After the demonstration, return to the repository root:
+
+```bash
+cd ~/highly-available-3-tier-webapp
+```
+
+Run:
+
+```bash
+./destroy.sh
+```
+
+The script creates and displays a destroy plan.
+
+Review the plan carefully. It should identify the infrastructure managed by this project's Terraform state.
+
+Approve only by typing:
+
+```text
+DESTROY
+```
+
+If you do not approve, the resources are not destroyed.
+
+## 8. Database snapshot option
+
+By default, the cleanup script does not retain a final RDS snapshot.
+
+This permanently deletes the database and its data.
+
+To retain a final snapshot:
+
+```bash
+./destroy.sh --snapshot
+```
+
+The script generates a unique snapshot name and passes it to Terraform.
+
+A retained snapshot is not part of the destroyed infrastructure and can continue to incur storage charges.
+
+## 9. After cleanup
+
+The cleanup script checks for remaining project VPCs, load balancers, Auto Scaling Groups and RDS instances.
+
+You should also check the AWS console for:
+
+- NAT Gateways.
+- Unassociated Elastic IP addresses.
+- RDS snapshots.
+- S3 buckets.
+- CloudWatch log groups and alarms.
+- Any resources created manually outside Terraform.
+
+Do not assume that an empty Terraform state proves that every manually created AWS resource has been removed.
+
+Check the AWS Billing console after cleanup. Billing updates may not appear immediately.
+
+## 10. Important Terraform state rules
+
+Terraform state is required to manage and destroy the infrastructure.
+
+Do not:
+
+- Delete `terraform/terraform.tfstate` manually.
+- Delete the Terraform working directory while resources are running.
+- Run `terraform destroy` from a different or empty state.
+- Remove Terraform resources manually from AWS without reconciling the state.
+
+Keep local state and plan files private. They may contain sensitive infrastructure information.
+
+## 11. Troubleshooting
+
+### AWS account mismatch
+
+The scripts are configured to verify the intended AWS account.
+
+Check:
+
+```bash
+aws sts get-caller-identity
+```
+
+### Terraform asks for a database password
+
+For deployment, generate a new value:
+
+```bash
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+```
+
+For destroy, the cleanup script generates a temporary value if one is not already available.
+
+### Application is not opening
+
+Check:
+
+- ALB state.
+- Target group health.
+- EC2 instance status.
+- Application logs.
+- Security group rules.
+- Database connectivity.
+
+### Destroy operation fails
+
+Do not delete Terraform state.
+
+Review the error, check for retained resources or deletion protection, and retry only after resolving the cause.
+
+## 12. Operating principle
+
+**Deploy when needed. Demonstrate. Destroy afterwards.**
+
+This approach keeps the project available for GitHub review without requiring the complete AWS architecture to run continuously.

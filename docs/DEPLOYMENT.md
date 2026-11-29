@@ -1,177 +1,249 @@
-# Deployment Guide
+# On-Demand Deployment and Cleanup Guide
 
-## 1. Purpose and Safety
+## 1. Purpose
 
-This guide documents the project deployment workflow. It is intended for a carefully reviewed deployment or rebuild, not an instruction to recreate or modify an existing AWS environment blindly.
+This project uses AWS resources that can generate ongoing costs.
 
-Before running Terraform, confirm the AWS account, region, credentials, state file, and existing resources. Do not apply or destroy infrastructure without reviewing the plan and obtaining the required authorization.
+The recommended approach is to create the infrastructure only when a live demonstration is required and destroy it afterwards.
 
-## 2. Prerequisites
+The GitHub repository remains available even when the AWS environment is deleted.
 
-- An AWS account with appropriate permissions.
-- AWS CLI installed and configured.
-- Terraform installed.
-- Python 3 installed.
-- Access to the intended AWS region (`us-east-1`).
-- The correct Terraform state or an approved state-recovery plan.
-- A securely stored RDS master password.
-- Access to the S3 artifact bucket and required AWS resources.
+## 2. What gets created?
 
-Verify the active identity and region:
+Terraform provisions the following infrastructure:
+
+| Component | Purpose |
+|---|---|
+| VPC | Isolated AWS network |
+| Internet Gateway | Internet connectivity for public subnets |
+| Public subnets | Host the public load balancer and NAT Gateways |
+| Application subnets | Host private EC2 application instances |
+| Database subnets | Host the private RDS database |
+| NAT Gateways | Allow private instances to access external services |
+| Application Load Balancer | Distributes incoming application requests |
+| EC2 Auto Scaling Group | Maintains application instance capacity |
+| RDS MySQL | Stores application data |
+| S3 | Stores the application deployment package |
+| IAM | Controls application access to AWS services |
+| Systems Manager | Stores sensitive application parameters |
+| Security Groups | Control traffic between architecture tiers |
+
+The design uses two Availability Zones.
+
+## 3. Before deployment
+
+Make sure:
+
+- AWS CLI is configured.
+- You are using the intended AWS account.
+- Terraform and Python are installed.
+- The project files are present.
+- You have reviewed the expected AWS costs.
+- No previous Terraform state or resources have been removed manually.
+
+Check the AWS account:
 
 ```bash
 aws sts get-caller-identity
+```
+
+Check the region:
+
+```bash
 aws configure get region
 ```
 
-Do not continue if the returned AWS account or region is unexpected.
+The Terraform configuration defaults to `us-east-1`.
 
-## 3. Application Package
+## 4. Deploy
 
-The EC2 deployment workflow uses an application ZIP artifact uploaded to Amazon S3.
-
-Run the following from the repository root to create a package while excluding local environments, secrets, caches, logs, and generated archives:
+From the repository root:
 
 ```bash
-python3 - <<'PY'
-from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
-
-source = Path("application")
-output = Path("application.zip")
-
-excluded_dirs = {
-    "venv", ".venv", "__pycache__", ".git",
-    "instance", "backups", ".pytest_cache"
-}
-
-with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-    for path in sorted(source.rglob("*")):
-        if not path.is_file():
-            continue
-
-        relative = path.relative_to(source)
-
-        if any(part in excluded_dirs for part in relative.parts):
-            continue
-        if path.name.startswith(".env"):
-            continue
-        if path.suffix in {
-            ".pyc", ".log", ".zip", ".tar", ".gz",
-            ".pem", ".key"
-        }:
-            continue
-
-        archive.write(path, Path("application") / relative)
-
-print(f"Created {output}")
-PY
+cd ~/highly-available-3-tier-webapp
 ```
 
-Inspect the archive before uploading:
+Generate a temporary database password:
 
 ```bash
-unzip -l application.zip
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 ```
 
-Confirm that it does not contain `.env` files, credentials, private keys, virtual environments, or local runtime data.
+Start the deployment:
 
-## 4. Terraform Inputs
-
-The root Terraform configuration declares these important inputs:
-
-| Variable | Purpose |
-|---|---|
-| `aws_region` | AWS deployment region |
-| `db_password` | RDS master password for new database creation |
-| `db_snapshot_identifier` | Optional existing RDS snapshot to restore |
-| `final_snapshot_identifier` | Optional final snapshot identifier during intentional RDS deletion |
-| `alarm_sns_topic_arn` | SNS topic ARN for the CloudWatch alarm action |
-
-Use a local `terraform.tfvars` file for required values. Never commit it.
-
-Example for a new database:
-
-```hcl
-aws_region = "us-east-1"
-db_password = "REPLACE_WITH_SECURE_PASSWORD"
-db_snapshot_identifier = null
-final_snapshot_identifier = null
-alarm_sns_topic_arn = ""
+```bash
+./deploy.sh
 ```
 
-For snapshot restoration, set `db_snapshot_identifier` to the verified snapshot identifier. When restoring, the database name, username, and password are inherited from the snapshot rather than supplied as new database creation settings.
+The script packages the application and creates a Terraform plan.
 
-The application's Systems Manager SecureString database password must match the credentials that work with the restored database.
+Read the plan before approving it.
 
-## 5. Initialize and Validate Terraform
+The script will request:
 
-First inspect the existing Terraform directory and state. Do not delete or replace an existing state file.
+```text
+Type DEPLOY to approve deployment:
+```
+
+Type `DEPLOY` only when you want to create the AWS resources.
+
+If you do not approve, the script exits without applying the plan.
+
+## 5. Access the application
+
+After deployment:
 
 ```bash
 cd terraform
-
-terraform version
-terraform init
-terraform fmt -check -recursive
-terraform validate
+terraform output -raw application_url
 ```
 
-`terraform init` configures the working directory and providers. It does not itself authorize infrastructure changes. Use the intended backend and state before proceeding.
+Open the returned URL in your browser.
 
-## 6. Review the Deployment Plan
+The ALB currently uses HTTP. Avoid entering real or reused passwords until HTTPS and secure session-cookie settings are configured.
+
+## 6. Verify the deployment
+
+Useful checks include:
 
 ```bash
-terraform plan -out=deployment.tfplan
-terraform show deployment.tfplan
+aws ec2 describe-instances \
+  --filters "Name=tag:Project,Values=Highly-Available-3-Tier-WebApp" \
+  --output table
 ```
-
-Review all proposed resource creations, modifications, replacements, and deletions.
-
-Do not apply a plan that unexpectedly replaces or destroys existing resources. Confirm database snapshot settings and all resource identifiers.
-
-Only apply a reviewed and authorized plan:
 
 ```bash
-terraform apply deployment.tfplan
+aws elbv2 describe-load-balancers --output table
 ```
-
-Terraform state and plan files can contain sensitive information. Keep them encrypted where backed up and excluded from Git.
-
-## 7. Existing CloudWatch Alarm
-
-The `High CPU Usage` alarm existed before being declared in Terraform.
-
-If the alarm is not already tracked in the active Terraform state, back up that state and import the existing alarm:
 
 ```bash
-terraform state list
-terraform import aws_cloudwatch_metric_alarm.high_cpu "High CPU Usage"
+aws autoscaling describe-auto-scaling-groups --output table
 ```
 
-Do not import an alarm that is already tracked. Import only against the intended AWS account and state. Review a fresh Terraform plan after importing.
+```bash
+aws rds describe-db-instances --output table
+```
 
-## 8. Application Verification
+Also verify:
 
-After an authorized deployment, verify:
+- The application URL opens.
+- The load balancer reports healthy targets.
+- The dashboard displays AWS monitoring information.
+- The Task Manager can save and retrieve records.
 
-- ALB target group reports healthy targets.
-- `/health` returns a healthy response.
-- `/` loads the CloudOps dashboard.
-- `/tasks` loads the Task Manager.
-- Task creation and updates persist in MySQL.
-- `/api/aws/overview?region=all` returns monitoring information.
-- CloudWatch alarm information is visible.
-- Application instances can retrieve required parameters and artifacts.
+## 7. Destroy the deployment
 
-## 9. Operational Safety
+After the demonstration, return to the repository root:
 
-- Verify AWS account and region before every deployment operation.
-- Inspect Terraform state and plans before applying.
-- Back up Terraform state securely before imports or destructive changes.
-- Never commit secrets, Terraform state, variable files, or plan files.
-- Verify RDS snapshots before deleting database resources.
-- Identify manually created resources that Terraform does not manage.
-- Do not run `terraform destroy` without a verified recovery plan and explicit authorization.
+```bash
+cd ~/highly-available-3-tier-webapp
+```
 
-A complete fresh deployment and database snapshot restoration have not yet been verified end to end. Treat this guide as the documented workflow until that testing is completed.
+Run:
+
+```bash
+./destroy.sh
+```
+
+The script creates and displays a destroy plan.
+
+Review the plan carefully. It should identify the infrastructure managed by this project's Terraform state.
+
+Approve only by typing:
+
+```text
+DESTROY
+```
+
+If you do not approve, the resources are not destroyed.
+
+## 8. Database snapshot option
+
+By default, the cleanup script does not retain a final RDS snapshot.
+
+This permanently deletes the database and its data.
+
+To retain a final snapshot:
+
+```bash
+./destroy.sh --snapshot
+```
+
+The script generates a unique snapshot name and passes it to Terraform.
+
+A retained snapshot is not part of the destroyed infrastructure and can continue to incur storage charges.
+
+## 9. After cleanup
+
+The cleanup script checks for remaining project VPCs, load balancers, Auto Scaling Groups and RDS instances.
+
+You should also check the AWS console for:
+
+- NAT Gateways.
+- Unassociated Elastic IP addresses.
+- RDS snapshots.
+- S3 buckets.
+- CloudWatch log groups and alarms.
+- Any resources created manually outside Terraform.
+
+Do not assume that an empty Terraform state proves that every manually created AWS resource has been removed.
+
+Check the AWS Billing console after cleanup. Billing updates may not appear immediately.
+
+## 10. Important Terraform state rules
+
+Terraform state is required to manage and destroy the infrastructure.
+
+Do not:
+
+- Delete `terraform/terraform.tfstate` manually.
+- Delete the Terraform working directory while resources are running.
+- Run `terraform destroy` from a different or empty state.
+- Remove Terraform resources manually from AWS without reconciling the state.
+
+Keep local state and plan files private. They may contain sensitive infrastructure information.
+
+## 11. Troubleshooting
+
+### AWS account mismatch
+
+The scripts are configured to verify the intended AWS account.
+
+Check:
+
+```bash
+aws sts get-caller-identity
+```
+
+### Terraform asks for a database password
+
+For deployment, generate a new value:
+
+```bash
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+```
+
+For destroy, the cleanup script generates a temporary value if one is not already available.
+
+### Application is not opening
+
+Check:
+
+- ALB state.
+- Target group health.
+- EC2 instance status.
+- Application logs.
+- Security group rules.
+- Database connectivity.
+
+### Destroy operation fails
+
+Do not delete Terraform state.
+
+Review the error, check for retained resources or deletion protection, and retry only after resolving the cause.
+
+## 12. Operating principle
+
+**Deploy when needed. Demonstrate. Destroy afterwards.**
+
+This approach keeps the project available for GitHub review without requiring the complete AWS architecture to run continuously.

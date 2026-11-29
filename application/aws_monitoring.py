@@ -14,7 +14,7 @@ from infrastructure_monitoring import get_infrastructure
 REGION = os.getenv("AWS_REGION", "us-east-1")
 
 # Shared disk cache: accessible to both Gunicorn workers.
-CACHE_TTL = 75
+CACHE_TTL = 180
 CACHE_DIR = "/tmp/cloudops-dashboard-cache"
 _cache_lock = threading.Lock()
 
@@ -97,6 +97,7 @@ def get_ec2_data(session):
                     "type": instance["InstanceType"],
                     "state": instance["State"]["Name"],
                     "region": session.region_name or REGION,
+                    "az": instance.get("Placement", {}).get("AvailabilityZone"),
                     "private_ip": instance.get("PrivateIpAddress"),
                     "public_ip": instance.get("PublicIpAddress"),
                     "cpu": None,
@@ -302,6 +303,53 @@ def get_cloudwatch_alarms(session):
     )
 
 
+
+def get_sns_topics(session):
+    """Discover SNS topics and subscription counts without exposing endpoints."""
+    client = session.client("sns")
+    topics = []
+    next_token = None
+
+    while True:
+        args = {}
+        if next_token:
+            args["NextToken"] = next_token
+
+        response = client.list_topics(**args)
+
+        for item in response.get("Topics", []):
+            arn = item.get("TopicArn", "")
+            topic_name = arn.rsplit(":", 1)[-1] if arn else "SNS topic"
+            count = 0
+            token = None
+
+            while True:
+                subscription_args = {"TopicArn": arn}
+                if token:
+                    subscription_args["NextToken"] = token
+
+                subscriptions = client.list_subscriptions_by_topic(
+                    **subscription_args
+                )
+                count += len(subscriptions.get("Subscriptions", []))
+                token = subscriptions.get("NextToken")
+
+                if not token:
+                    break
+
+            topics.append({
+                "name": topic_name,
+                "subscription_count": count,
+                "region": session.region_name or REGION,
+            })
+
+        next_token = response.get("NextToken")
+        if not next_token:
+            break
+
+    return sorted(topics, key=lambda item: item["name"].lower())
+
+
 def summarize_alarms(alarms):
     counts = {
         "ALARM": 0,
@@ -349,12 +397,13 @@ def fetch_region(region):
         "load_balancers": get_load_balancers,
         "rds": get_rds_instances,
         "all_alarms": get_cloudwatch_alarms,
+        "sns_topics": get_sns_topics,
     }
 
     data = {}
     errors = []
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=5) as executor:
         futures = {
             executor.submit(function, session): name
             for name, function in services.items()
@@ -394,14 +443,14 @@ def fetch_region(region):
     }
 
 
-def get_aws_overview(region=None):
+def get_aws_overview(region=None, force_refresh=False):
     selected_region = region or REGION
     cache_key = selected_region
 
-    cached = get_cached(cache_key)
-
-    if cached is not None:
-        return cached
+    if not force_refresh:
+        cached = get_cached(cache_key)
+        if cached is not None:
+            return cached
 
     if selected_region == "all":
         regions = get_enabled_regions()
@@ -448,6 +497,10 @@ def get_aws_overview(region=None):
             item for result in results.values()
             for item in result["all_alarms"]
         ]
+        sns_topics = [
+            item for result in results.values()
+            for item in result["sns_topics"]
+        ]
         errors = [
             item for result in results.values()
             for item in result["errors"]
@@ -461,6 +514,7 @@ def get_aws_overview(region=None):
             "rds": rds,
             "alarms": alarms,
             "all_alarms": all_alarms,
+            "sns_topics": sns_topics,
             "alarm_summary": summarize_alarms(all_alarms),
             "available_regions": regions,
             "errors": errors,

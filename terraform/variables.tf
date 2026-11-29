@@ -18,11 +18,6 @@ variable "db_snapshot_identifier" {
   nullable    = true
 }
 
-variable "alarm_sns_topic_arn" {
-  description = "SNS topic ARN for the CloudWatch high CPU alarm."
-  type        = string
-  default     = "arn:aws:sns:us-east-1:441627938502:Default_CloudWatch_Alarms_Topic"
-}
 
 
 variable "final_snapshot_identifier" {

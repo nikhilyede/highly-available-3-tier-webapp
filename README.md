@@ -1,98 +1,135 @@
 # Highly Available 3-Tier AWS Web Application
 
-A cloud-hosted web application built with AWS, Terraform, Python Flask, MySQL, and monitoring integrations. The project demonstrates infrastructure provisioning, application deployment, load balancing, Auto Scaling, database persistence, and operational visibility.
+An AWS-hosted web application demonstrating a highly available three-tier architecture using Terraform, Python Flask, Amazon EC2, Application Load Balancer, Auto Scaling, Amazon RDS MySQL, Amazon S3, Systems Manager and CloudWatch.
 
-**Live demo:** [Open CloudOps Dashboard](http://ha-3tier-webapp-alb-404270988.us-east-1.elb.amazonaws.com)
+**Operating model: On-demand deployment.**
 
-> The demo uses HTTP, not HTTPS. Its availability depends on the AWS environment remaining deployed. It may be unavailable during cost-saving shutdowns.
+This project is not intended to run continuously. AWS infrastructure is created when a demonstration is required and destroyed afterwards to reduce ongoing costs.
 
-## Project Overview
+---
 
-This project implements a three-tier AWS architecture:
+## 1. Project Overview
 
-1. **Presentation and entry tier:** An internet-facing Application Load Balancer.
-2. **Application tier:** Flask application instances in private subnets, managed by an EC2 Auto Scaling Group across two Availability Zones.
-3. **Database tier:** Amazon RDS for MySQL in private database subnets.
+The project demonstrates how to build and operate a web application using a separated three-tier architecture.
 
-Terraform manages the infrastructure. The application provides a CloudOps dashboard and a Task Manager backed by MySQL.
+| Tier | AWS component | Responsibility |
+|---|---|---|
+| Presentation | Application Load Balancer | Receives public HTTP requests and distributes traffic |
+| Application | EC2 Auto Scaling Group | Runs the Python Flask application in private subnets |
+| Database | Amazon RDS MySQL | Stores application and task data in private subnets |
 
-## Key Features
+The infrastructure is deployed across two Availability Zones in AWS Region `us-east-1`.
 
-- Application Load Balancer distributes incoming HTTP traffic.
-- EC2 Auto Scaling Group configured with minimum 2, desired 2, and maximum 4 instances.
-- Application instances deployed across two Availability Zones.
-- RDS MySQL database in private database subnets.
-- Task Manager records persisted in MySQL.
-- AWS monitoring and infrastructure information displayed in the dashboard.
-- CloudWatch CPU alarm with an 80% threshold.
-- Systems Manager Parameter Store integration for database credentials.
-- Terraform modules for infrastructure components.
-- Documented database snapshot preservation and recovery workflow.
+Terraform provisions the AWS resources, while the application provides a CloudOps monitoring dashboard and a database-backed Task Manager.
 
-## Architecture
+## 2. Architecture
 
 ```mermaid
 flowchart TB
-    U[Users] --> ALB[Application Load Balancer]
+    USER[Internet Users]
+    ALB[Application Load Balancer]
 
-    subgraph VPC[AWS VPC]
-        subgraph APP[Private Application Subnets]
-            ASG[EC2 Auto Scaling Group]
-            AZ1[Availability Zone 1]
-            AZ2[Availability Zone 2]
-            ASG --> AZ1
-            ASG --> AZ2
+    subgraph AWS[AWS Cloud - us-east-1]
+        subgraph VPC[VPC - 10.0.0.0/16]
+            subgraph PUBLIC[Public Subnets - Two AZs]
+                ALB
+                NAT1[NAT Gateway 1]
+                NAT2[NAT Gateway 2]
+            end
+
+            subgraph APP[Private Application Subnets]
+                EC2A[EC2 Instance - AZ 1]
+                EC2B[EC2 Instance - AZ 2]
+            end
+
+            subgraph DB[Private Database Subnets]
+                RDS[(Amazon RDS MySQL)]
+            end
         end
 
-        subgraph DB[Private Database Subnets]
-            RDS[(RDS MySQL - Single-AZ)]
-        end
-
-        ALB --> ASG
-        ASG --> RDS
+        S3[Amazon S3 - Application Package]
+        SSM[Systems Manager Parameter Store]
+        CW[Amazon CloudWatch]
     end
 
-    ASG --> CW[CloudWatch]
-    ASG --> SSM[Systems Manager Parameter Store]
-    ASG --> S3[Amazon S3]
+    USER --> ALB
+    ALB --> EC2A
+    ALB --> EC2B
+    EC2A --> RDS
+    EC2B --> RDS
+    EC2A --> S3
+    EC2B --> S3
+    EC2A --> SSM
+    EC2B --> SSM
+    EC2A --> CW
+    EC2B --> CW
+    EC2A --> NAT1
+    EC2B --> NAT2
 ```
 
-**Availability limitation:** The application instances are distributed across two Availability Zones. The RDS database is configured as Single-AZ (`multi_az = false`). This project therefore does not provide Multi-AZ database failover.
+### How a request travels
 
-## Technology Stack
+1. A visitor opens the application URL.
+2. The Application Load Balancer receives the request.
+3. The load balancer forwards the request to a healthy application instance.
+4. Flask processes the request.
+5. If database information is required, Flask communicates with RDS MySQL.
+6. The response travels back through the load balancer to the visitor.
 
-| Area | Technologies |
-|---|---|
-| Cloud | AWS |
-| Infrastructure as Code | Terraform |
-| Application | Python, Flask |
-| Database | Amazon RDS, MySQL 8.0 |
-| Compute | Amazon EC2, Auto Scaling |
-| Load balancing | Application Load Balancer |
-| Monitoring | Amazon CloudWatch |
-| Credentials | AWS Systems Manager Parameter Store |
-| Artifact storage | Amazon S3 |
-| Operating environment | Linux |
-| Source control | Git, GitHub |
+The database is not publicly accessible. Application instances are in private subnets and receive traffic through the load balancer.
 
-## Application Components
+**Availability note:** Application instances are configured across two Availability Zones. RDS is currently Single-AZ, so this is not a fully Multi-AZ database architecture.
+
+## 3. Main Features
 
 ### CloudOps Dashboard
 
 - AWS infrastructure overview.
-- CloudWatch alarm status.
-- Compute, database, and service information.
-- Infrastructure activity information.
-- Multi-region monitoring overview where supported by the application.
+- EC2 instance information and CPU monitoring.
+- Auto Scaling Group information.
+- Load balancer and target health information.
+- RDS database status and configuration.
+- CloudWatch alarm information.
+- SNS topic and subscription overview where available.
+- Region-based monitoring where supported by the application.
 
 ### Task Manager
 
 - Create and manage tasks.
 - Update task information and status.
-- Store records in MySQL.
-- Retain task records in the database independently of application instance replacement.
+- Store task records in MySQL.
+- Retain task data independently of EC2 instance replacement.
 
-## Application Screenshots
+### Infrastructure and Security
+
+- Infrastructure managed through reusable Terraform modules.
+- Public, private application and private database subnets.
+- Security groups separating the three tiers.
+- Database credentials stored in Systems Manager Parameter Store.
+- Private S3 application artifact bucket.
+- EC2 IAM role for application access to AWS services.
+- IMDSv2 required for EC2 instances.
+
+## 4. Technology Stack
+
+| Category | Technology |
+|---|---|
+| Cloud platform | Amazon Web Services |
+| Infrastructure as Code | Terraform |
+| Application | Python, Flask |
+| Database | Amazon RDS, MySQL 8.0 |
+| Compute | Amazon EC2 |
+| Scaling | EC2 Auto Scaling |
+| Load balancing | Application Load Balancer |
+| Monitoring | Amazon CloudWatch |
+| Secret storage | AWS Systems Manager Parameter Store |
+| Application package | Amazon S3 |
+| Operating environment | Linux |
+| Version control | Git, GitHub |
+
+## 5. Screenshots
+
+Screenshots demonstrate the application and AWS monitoring interface without requiring a live AWS deployment.
 
 ### CloudOps Dashboard
 
@@ -118,7 +155,7 @@ flowchart TB
 
 ![Task Management Workflow](screenshots/06-task-manager-workflow.png)
 
-## Repository Structure
+## 6. Repository Structure
 
 ```text
 .
@@ -129,12 +166,9 @@ flowchart TB
 │   ├── init_db.py
 │   ├── requirements.txt
 │   ├── static/
-│   │   ├── css/
-│   │   └── js/
 │   └── templates/
 ├── terraform/
 │   ├── main.tf
-│   ├── provider.tf
 │   ├── variables.tf
 │   ├── outputs.tf
 │   └── modules/
@@ -146,51 +180,171 @@ flowchart TB
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEPLOYMENT.md
-│   └── DATA-RECOVERY.md
+│   ├── DATA-RECOVERY.md
+│   └── ON-DEMAND-OPERATIONS.md
 ├── screenshots/
-├── .gitignore
-├── LICENSE
-└── README.md
+├── deploy.sh
+├── destroy.sh
+├── README.md
+└── LICENSE
 ```
 
-## Documentation
+## 7. Deploy the Project
 
-- [AWS Architecture](docs/ARCHITECTURE.md)
-- [Deployment Guide](docs/DEPLOYMENT.md)
-- [Data Preservation and Recovery Runbook](docs/DATA-RECOVERY.md)
+### Prerequisites
 
-## Deployment
+- An AWS account.
+- AWS CLI installed and configured.
+- Terraform installed.
+- Python 3 installed.
+- IAM permissions to create and manage the required AWS resources.
+- A Linux environment such as Ubuntu or WSL.
 
-The infrastructure is defined in the `terraform/` directory. The application package is generated from `application/` and uploaded to Amazon S3 for deployment.
+Verify your AWS identity:
 
-See the [Deployment Guide](docs/DEPLOYMENT.md) for prerequisites, packaging, Terraform validation, planning, and verification.
+```bash
+aws sts get-caller-identity
+aws configure get region
+terraform version
+python3 --version
+```
 
-Do not apply Terraform changes to an existing environment without checking the AWS account, region, state, and complete plan.
+The deployment script verifies the expected AWS account before proceeding.
 
-## Data Preservation
+### Prepare the database password
 
-Task Manager records are stored in RDS MySQL. The recovery runbook describes how to preserve the database with an RDS snapshot and restore it during a future rebuild.
+From the project root:
 
-A complete teardown-and-restore test has not yet been verified. See [Data Recovery](docs/DATA-RECOVERY.md).
+```bash
+export TF_VAR_db_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+```
 
-## Security and Operational Notes
+Do not print or commit this value.
 
-- Do not commit `.env`, Terraform variable files, Terraform state, plan files, private keys, or credentials.
-- Use secure storage for database passwords and state backups.
-- Review IAM permissions and security group rules before deployment.
-- The application uses an HTTP listener; HTTPS is not currently configured.
-- Review AWS costs, especially NAT Gateways, load balancers, EC2, RDS, and snapshots.
+### Start deployment
 
-## Current Project Status
+```bash
+./deploy.sh
+```
 
-- AWS application deployed and previously verified.
-- Dashboard and Task Manager operational.
-- Two EC2 instances managed by the Auto Scaling Group at the observed configuration.
-- CloudWatch monitoring integrated.
-- Terraform configuration and modules present.
-- Snapshot restoration and final snapshot configuration implemented.
-- Full database recovery testing remains pending.
-- GitHub publication is in progress.
+The script:
+
+1. Checks required tools and files.
+2. Verifies the AWS account.
+3. Packages the Flask application.
+4. Initializes Terraform.
+5. Validates the infrastructure configuration.
+6. Generates and displays the Terraform deployment plan.
+7. Requests explicit approval.
+
+Review the plan carefully. Type `DEPLOY` only when you are ready to create the AWS infrastructure.
+
+### Open the application
+
+After successful deployment:
+
+```bash
+cd terraform
+terraform output -raw application_url
+```
+
+Open the displayed URL in your browser.
+
+The current load balancer configuration uses HTTP. Do not use real or reused passwords through an HTTP login. HTTPS must be configured before using the application as a production service.
+
+More details: [Deployment Guide](docs/DEPLOYMENT.md).
+
+## 8. Destroy the Infrastructure
+
+**Important: Destroy the infrastructure after the demonstration.**
+
+Return to the project root:
+
+```bash
+cd ~/highly-available-3-tier-webapp
+./destroy.sh
+```
+
+The cleanup script:
+
+1. Verifies the AWS account.
+2. Checks Terraform state.
+3. Generates a Terraform destroy plan.
+4. Displays the resources that will be deleted.
+5. Requests explicit confirmation.
+6. Applies the approved destroy plan.
+7. Checks for remaining project infrastructure.
+
+Type `DESTROY` only after reviewing the plan.
+
+### Optional: Preserve the database
+
+If you need to retain database contents, use:
+
+```bash
+./destroy.sh --snapshot
+```
+
+This requests a final RDS snapshot before deleting the database. A retained snapshot can continue to incur storage charges. Delete it later if it is no longer needed.
+
+Without `--snapshot`, the database and its contents are permanently deleted.
+
+**Never delete the Terraform state file before running the destroy process.** Terraform needs the state to identify and remove the resources it created.
+
+See [On-Demand Operations](docs/ON-DEMAND-OPERATIONS.md).
+
+## 9. Cost Management
+
+This architecture is designed to demonstrate high availability, not to run continuously for a learning project.
+
+Resources that can generate charges include:
+
+- NAT Gateways and their data processing.
+- Application Load Balancer.
+- EC2 instances.
+- RDS MySQL.
+- Elastic IP addresses.
+- Data transfer.
+- CloudWatch usage.
+- Retained database snapshots.
+
+Stopping EC2 instances does not remove all these charges.
+
+Recommended operating procedure:
+
+1. Keep the source code and screenshots in GitHub.
+2. Deploy only when a live demonstration is needed.
+3. Verify the dashboard and application.
+4. Capture any additional screenshots.
+5. Run the destroy script.
+6. Check the AWS Billing console and confirm that no unwanted resources remain.
+
+AWS billing information may take time to reflect newly created or deleted resources.
+
+## 10. Security Notes
+
+- Never commit `.env` files, Terraform variable files, state files, plans, passwords or private keys.
+- Use Parameter Store for application secrets.
+- Keep RDS in private subnets.
+- Restrict database access to the application security group.
+- Review IAM permissions before deployment.
+- The current ALB listener uses HTTP, not HTTPS.
+- Configure TLS and secure cookies before using public authentication with real credentials.
+
+## 11. Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [Data Recovery](docs/DATA-RECOVERY.md)
+- [On-Demand Operations and Cleanup](docs/ON-DEMAND-OPERATIONS.md)
+
+## 12. Project Status
+
+This repository documents an on-demand AWS deployment.
+
+The GitHub repository provides the source code, Terraform infrastructure, deployment and cleanup automation, screenshots and operational documentation. The AWS environment is not intended to remain running continuously.
+
+A live URL may be unavailable when the infrastructure has been destroyed.
 
 ## License
 
