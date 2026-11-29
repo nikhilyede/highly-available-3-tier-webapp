@@ -43,27 +43,27 @@ Make sure:
 
 Check the AWS account:
 
+```bash
 aws sts get-caller-identity
+```
 
 Check the region:
 
+```bash
 aws configure get region
+```
 
 The Terraform configuration defaults to `us-east-1`.
 
 ## 4. Deploy
 
-From the repository root:
-
-cd ~/highly-available-3-tier-webapp
-
-
-
-The deployment script generates the database password, Flask session secret, and administrator password hash automatically. No manual password generation is required.
+Run the following commands from the repository root. The script generates the database password and Flask session secret automatically. During deployment, you create your own administrator username and password (minimum 12 characters). The script securely hashes your password; it does not generate your plaintext administrator password.
 
 Start the deployment:
 
+```bash
 ./deploy.sh
+```
 
 The script packages the application and creates a Terraform plan.
 
@@ -81,16 +81,15 @@ If you do not approve, the script exits without applying the plan.
 
 ## 5. Access the application
 
-After deployment:
+After deployment, retrieve the application URL:
 
-cd terraform
-terraform output -raw application_url
+```bash
+(cd terraform && terraform output -raw application_url)
+```
 
 Open the returned URL in your browser.
 
-Open the application URL followed by `/login` to access the administrator login page.
-
-Sign in using the administrator username and password you entered during `./deploy.sh`. Keep these credentials private.
+Add `/login` to the application URL to open the administrator login page. Sign in using the administrator username and password you entered during `./deploy.sh`. These are not your AWS or GitHub credentials. Keep them private.
 
 The ALB currently uses HTTP. Avoid entering real or reused passwords until HTTPS and secure session-cookie settings are configured.
 
@@ -98,15 +97,15 @@ The ALB currently uses HTTP. Avoid entering real or reused passwords until HTTPS
 
 Useful checks include:
 
+```bash
 aws ec2 describe-instances \
   --filters "Name=tag:Project,Values=Highly-Available-3-Tier-WebApp" \
   --output table
 
 aws elbv2 describe-load-balancers --output table
-
 aws autoscaling describe-auto-scaling-groups --output table
-
 aws rds describe-db-instances --output table
+```
 
 Also verify:
 
@@ -117,13 +116,11 @@ Also verify:
 
 ## 7. Destroy the deployment
 
-After the demonstration, return to the repository root:
+After the demonstration, run this command from the repository root:
 
-cd ~/highly-available-3-tier-webapp
-
-Run:
-
+```bash
 ./destroy.sh
+```
 
 The script creates and displays a destroy plan.
 
@@ -149,7 +146,9 @@ This permanently deletes the database and its data.
 
 To retain a final snapshot:
 
+```bash
 ./destroy.sh --snapshot
+```
 
 The script generates a unique snapshot name and passes it to Terraform.
 
@@ -193,11 +192,13 @@ The scripts are configured to verify the intended AWS account.
 
 Check:
 
+```bash
 aws sts get-caller-identity
+```
 
 ### Terraform asks for a database password
 
-For deployment, generate a new value:
+The deployment script generates the database password automatically. If Terraform unexpectedly prompts for one, cancel and investigate the configuration rather than entering an arbitrary value.
 
 
 For destroy, the cleanup script generates a temporary value if one is not already available.

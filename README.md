@@ -211,7 +211,7 @@ python3 --version
 
 The deployment script verifies your AWS identity and supports an optional expected-account check using EXPECTED_AWS_ACCOUNT_ID.
 
-The deployment script automatically generates the database password, Flask session secret, and administrator password hash. No manual password generation is needed.
+During deployment, you create your own administrator username and password (minimum 12 characters) and confirm the password. The script automatically generates the database password and Flask session secret, and securely hashes your administrator password. Use the username and password you created at the application /login page. These are not your AWS or GitHub credentials. Keep them private.
 
 ### Start deployment
 
