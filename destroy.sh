@@ -10,11 +10,94 @@ export AWS_REGION
 DB_IDENTIFIER="ha-3tier-webapp-mysql"
 
 PLAN_FILE=""
+SECRET_VARS_FILE=""
+RESTORE_SSM=0
+RESTORE_DB_PROTECTION=0
+DESTROY_APPLIED=0
+
+SSM_ENTRIES=(
+    "aws_ssm_parameter.db_password:/ha-3tier-webapp/database/password"
+    "aws_ssm_parameter.app_secret_key:/ha-3tier-webapp/app/secret-key"
+    "aws_ssm_parameter.admin_username:/ha-3tier-webapp/app/admin-username"
+    "aws_ssm_parameter.admin_password_hash:/ha-3tier-webapp/app/admin-password-hash"
+)
+
+restore_ssm_state() {
+    local entry address parameter
+    echo
+    echo "========== RESTORING SSM TERRAFORM STATE =========="
+
+    for entry in "${SSM_ENTRIES[@]}"; do
+        address="${entry%%:*}"
+        parameter="${entry#*:}"
+
+        if ! terraform state list | grep -Fxq "$address"; then
+            echo "Re-importing $parameter"
+            if ! terraform import -input=false \
+                -var-file="$SECRET_VARS_FILE" "$address" "$parameter"; then
+                echo "WARNING: Could not re-import $parameter."
+                echo "The parameter remains in AWS; state needs manual reconciliation."
+            fi
+        fi
+    done
+}
+
+restore_db_protection() {
+    local db_info db_status db_protection
+
+    echo
+    echo "========== RESTORING RDS DELETION PROTECTION =========="
+
+    if ! db_info="$(aws rds describe-db-instances \
+        --db-instance-identifier "$DB_IDENTIFIER" \
+        --query 'DBInstances[0].[DBInstanceStatus,DeletionProtection]' \
+        --output text 2>/dev/null)"; then
+        echo "WARNING: Could not inspect the RDS instance."
+        echo "Check RDS deletion protection manually."
+        return 0
+    fi
+
+    read -r db_status db_protection <<< "$db_info"
+
+    if [[ -z "$db_status" || "$db_status" == "None" || "$db_status" == "deleting" ]]; then
+        echo "WARNING: RDS is absent or already deleting."
+        echo "Deletion protection cannot be restored automatically."
+        return 0
+    fi
+
+    if [[ "$db_protection" == "True" ]]; then
+        echo "RDS deletion protection is already enabled."
+        return 0
+    fi
+
+    if aws rds modify-db-instance \
+        --db-instance-identifier "$DB_IDENTIFIER" \
+        --deletion-protection \
+        --apply-immediately; then
+        if aws rds wait db-instance-available \
+            --db-instance-identifier "$DB_IDENTIFIER"; then
+            echo "RDS deletion protection restored."
+        else
+            echo "WARNING: Could not confirm RDS became available."
+            echo "Verify deletion protection in AWS."
+        fi
+    else
+        echo "WARNING: Could not re-enable RDS deletion protection."
+        echo "Check the RDS instance manually."
+    fi
+}
 
 cleanup() {
-    if [[ -n "$PLAN_FILE" && -f "$PLAN_FILE" ]]; then
-        rm -f -- "$PLAN_FILE"
+    if [[ "$DESTROY_APPLIED" == "0" && "$RESTORE_DB_PROTECTION" == "1" ]]; then
+        restore_db_protection
     fi
+
+    if [[ "$RESTORE_SSM" == "1" && "$DESTROY_APPLIED" == "0" && -n "$SECRET_VARS_FILE" && -f "$SECRET_VARS_FILE" ]]; then
+        restore_ssm_state
+    fi
+
+    [[ -z "$PLAN_FILE" || ! -f "$PLAN_FILE" ]] || rm -f -- "$PLAN_FILE"
+    [[ -z "$SECRET_VARS_FILE" || ! -f "$SECRET_VARS_FILE" ]] || rm -f -- "$SECRET_VARS_FILE"
 }
 trap cleanup EXIT
 
@@ -38,151 +121,201 @@ done
 cd "$TF_DIR"
 
 echo
-echo "========== VERIFYING AWS ACCOUNT =========="
-
-ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
-
+echo "========== VERIFY AWS ACCOUNT =========="
+ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text --region "$AWS_REGION")"
 aws sts get-caller-identity --output table
 
 if [[ -n "$EXPECTED_ACCOUNT_ID" && "$ACTUAL_ACCOUNT_ID" != "$EXPECTED_ACCOUNT_ID" ]]; then
     echo "ERROR: AWS account mismatch."
-    echo "Expected: $EXPECTED_ACCOUNT_ID"
-    echo "Actual:   $ACTUAL_ACCOUNT_ID"
     exit 1
 fi
 
 if [[ -z "$EXPECTED_ACCOUNT_ID" ]]; then
-    echo "No optional account guard configured."
-    echo "Verify the displayed AWS account before approving destruction."
+    echo "No optional account guard configured. Verify the account above."
 fi
 
 if ! terraform state list >/dev/null 2>&1; then
-    echo "ERROR: Terraform state is unavailable."
-    echo "Do not delete or recreate the state file."
+    echo "ERROR: Terraform state unavailable."
     exit 1
 fi
 
 if [[ -z "$(terraform state list)" ]]; then
-    echo "No Terraform-managed resources found in state."
+    echo "No Terraform-managed resources found."
     exit 0
 fi
 
 echo
 echo "========== DATABASE SNAPSHOT OPTION =========="
-echo "Default: Destroy the database without retaining a final snapshot."
-echo "Optional: Use --snapshot to retain a final RDS snapshot."
-echo
-
 SNAPSHOT_ARGS=()
 SNAPSHOT_ID=""
 
 if [[ "${1:-}" == "--snapshot" ]]; then
     SNAPSHOT_ID="ha-3tier-webapp-final-$(date +%Y%m%d-%H%M%S)"
     SNAPSHOT_ARGS=(-var="final_snapshot_identifier=$SNAPSHOT_ID")
-    echo "A final database snapshot will be retained:"
-    echo "$SNAPSHOT_ID"
+    echo "Final RDS snapshot: $SNAPSHOT_ID"
 elif [[ -n "${1:-}" ]]; then
     echo "Usage: ./destroy.sh [--snapshot]"
     exit 1
 else
-    echo "No final snapshot will be retained."
-    echo "Database contents will be permanently deleted."
+    echo "No final snapshot. RDS data will be permanently deleted."
 fi
 
-# Terraform requires the variable even during destroy.
-# This temporary value is not used to update the database.
 export TF_VAR_db_password="${TF_VAR_db_password:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
 echo
 echo "========== TERRAFORM INIT AND VALIDATION =========="
-
 terraform init -input=false
 terraform validate
 
 echo
-echo "========== VERIFY SSM PARAMETERS TO PRESERVE =========="
+echo "========== READ EXISTING SSM CREDENTIALS =========="
 
-SSM_ENTRIES=(
-    "aws_ssm_parameter.db_password:/ha-3tier-webapp/database/password"
-    "aws_ssm_parameter.app_secret_key:/ha-3tier-webapp/app/secret-key"
-    "aws_ssm_parameter.admin_username:/ha-3tier-webapp/app/admin-username"
-    "aws_ssm_parameter.admin_password_hash:/ha-3tier-webapp/app/admin-password-hash"
-)
+SECRET_VARS_FILE="$(mktemp "$TF_DIR/destroy-secrets.XXXXXX.tfvars.json")"
+chmod 600 "$SECRET_VARS_FILE"
 
-for entry in "${SSM_ENTRIES[@]}"; do
-    parameter="${entry#*:}"
-    if ! aws ssm get-parameter --name "$parameter" --region "$AWS_REGION" \
-        --query 'Parameter.Name' --output text >/dev/null 2>&1; then
-        echo "ERROR: Required SSM parameter is missing or inaccessible:"
-        echo "  $parameter"
-        echo "No Terraform state changes or destruction performed."
-        exit 1
-    fi
-    echo "Verified: $parameter"
-done
+python3 - "$SECRET_VARS_FILE" "$AWS_REGION" <<'PYTHON'
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+output = Path(sys.argv[1])
+region = sys.argv[2]
+
+parameters = {
+    "db_password": "/ha-3tier-webapp/database/password",
+    "app_secret_key": "/ha-3tier-webapp/app/secret-key",
+    "admin_username": "/ha-3tier-webapp/app/admin-username",
+    "admin_password_hash": "/ha-3tier-webapp/app/admin-password-hash",
+}
+
+values = {}
+missing = []
+
+for key, name in parameters.items():
+    result = subprocess.run(
+        ["aws", "ssm", "get-parameter", "--name", name,
+         "--with-decryption", "--region", region, "--output", "json"],
+        text=True, capture_output=True
+    )
+
+    if result.returncode:
+        if "ParameterNotFound" in result.stderr:
+            missing.append(name)
+            continue
+        raise SystemExit(f"ERROR: Cannot read {name}: {result.stderr.strip()}")
+
+    values[key] = json.loads(result.stdout)["Parameter"]["Value"]
+
+print(f"Found {len(values)} of 4 SSM parameters.")
+for name in missing:
+    print(f"Missing: {name}")
+
+output.write_text(json.dumps(values) + "\n", encoding="utf-8")
+PYTHON
 
 echo
-echo "The four SSM credentials will be preserved in AWS."
-echo "The infrastructure destroy plan will be generated after"
-echo "detaching these parameters from Terraform state."
-echo
-read -r -p 'Type PRESERVE to continue to destroy-plan review: ' FIRST_APPROVAL
+echo "========== CHOOSE SSM CREDENTIAL CLEANUP =========="
+echo "1. PRESERVE all four credentials in AWS"
+echo "2. DELETE all existing project credentials in AWS"
+echo "3. Cancel cleanup"
+read -r -p 'Choose [1/2/3]: ' SSM_CHOICE
 
-if [[ "$FIRST_APPROVAL" != "PRESERVE" ]]; then
-    echo "Cancelled. No state changes or destruction performed."
-    exit 0
-fi
+case "$SSM_CHOICE" in
+    1)
+        EXISTING_COUNT="$(python3 - "$SECRET_VARS_FILE" <<'PYTHON'
+import json, sys
+print(len(json.load(open(sys.argv[1]))))
+PYTHON
+)"
+        if [[ "$EXISTING_COUNT" != "4" ]]; then
+            echo "ERROR: Cannot preserve an incomplete credential set."
+            echo "Restore or complete the missing parameters before cleanup."
+            exit 1
+        fi
+        PRESERVE_SSM=1
+        echo "All four SSM credentials will be preserved."
+        ;;
+    2)
+        PRESERVE_SSM=0
+        echo "All existing project SSM credentials will be included in cleanup."
+        ;;
+    *)
+        echo "Cleanup cancelled. No Terraform state or AWS resources changed."
+        exit 0
+        ;;
+esac
 
 echo
-echo "========== PRESERVE SSM PARAMETERS =========="
+echo "========== RECONCILE SSM PARAMETERS WITH TERRAFORM STATE =========="
 
 for entry in "${SSM_ENTRIES[@]}"; do
     address="${entry%%:*}"
-    if terraform state list | grep -Fxq "$address"; then
-        terraform state rm "$address"
-        echo "Detached from Terraform state: $address"
-    else
-        echo "Not currently tracked (will remain in AWS): $address"
+    parameter="${entry#*:}"
+
+    if aws ssm get-parameter --name "$parameter" --region "$AWS_REGION" \
+        --query 'Parameter.Name' --output text >/dev/null 2>&1; then
+        if ! terraform state list | grep -Fxq "$address"; then
+            echo "Importing existing parameter into Terraform state: $parameter"
+            terraform import -input=false \
+                -var-file="$SECRET_VARS_FILE" "$address" "$parameter"
+        fi
     fi
 done
+
+if [[ "$PRESERVE_SSM" == "1" ]]; then
+    # Arm recovery before the first state change.
+    RESTORE_SSM=1
+    echo
+    echo "========== TEMPORARILY DETACH SSM PARAMETERS =========="
+    for entry in "${SSM_ENTRIES[@]}"; do
+        address="${entry%%:*}"
+        if terraform state list | grep -Fxq "$address"; then
+            terraform state rm "$address"
+            echo "Temporarily detached: $address"
+        fi
+    done
+fi
 
 PLAN_FILE="$TF_DIR/destroy-$(date +%Y%m%d-%H%M%S).tfplan"
 
 echo
-echo "========== GENERATING FINAL DESTROY PLAN =========="
-
+echo "========== GENERATE DESTROY PLAN =========="
 terraform plan \
     -destroy \
     -input=false \
+    -var-file="$SECRET_VARS_FILE" \
     -out="$PLAN_FILE" \
     "${SNAPSHOT_ARGS[@]}"
 
 echo
-echo "========== FINAL DESTROY PLAN REVIEW =========="
+echo "========== REVIEW DESTROY PLAN =========="
 terraform show -no-color "$PLAN_FILE"
 
 echo
 echo "WARNING: This operation deletes AWS infrastructure."
-echo "The four SSM credential parameters are excluded and will remain in AWS."
-if [[ -n "$SNAPSHOT_ID" ]]; then
-    echo "The final RDS snapshot will be retained and may incur storage charges."
+if [[ "$PRESERVE_SSM" == "1" ]]; then
+    echo "The four SSM credentials will remain in AWS."
 else
-    echo "The RDS database and its data will be permanently deleted."
+    echo "Existing project SSM credentials are included in the destroy operation."
+fi
+
+if [[ -n "$SNAPSHOT_ID" ]]; then
+    echo "Final RDS snapshot: $SNAPSHOT_ID (may incur storage charges)."
+else
+    echo "RDS database contents will be permanently deleted."
 fi
 
 echo
-read -r -p 'Type DESTROY to apply this final plan: ' APPROVAL
+read -r -p 'Type DESTROY to apply this plan: ' APPROVAL
 
 if [[ "$APPROVAL" != "DESTROY" ]]; then
-    echo "Destruction cancelled. AWS infrastructure was not destroyed."
-    echo "The SSM parameters remain in AWS but are now detached from Terraform state."
-    echo "The next deployment will import them automatically."
+    echo "Cleanup cancelled. Terraform will be restored to track preserved resources."
     exit 0
 fi
 
 echo
-echo "========== CHECKING DATABASE DELETION PROTECTION =========="
-
+echo "========== CHECK DATABASE DELETION PROTECTION =========="
 DB_PROTECTION="$(aws rds describe-db-instances \
     --db-instance-identifier "$DB_IDENTIFIER" \
     --query 'DBInstances[0].DeletionProtection' \
@@ -190,6 +323,9 @@ DB_PROTECTION="$(aws rds describe-db-instances \
 
 if [[ "$DB_PROTECTION" == "True" ]]; then
     echo "Disabling RDS deletion protection after approval..."
+    # Arm recovery before changing the RDS setting.
+    RESTORE_DB_PROTECTION=1
+
     aws rds modify-db-instance \
         --db-instance-identifier "$DB_IDENTIFIER" \
         --no-deletion-protection \
@@ -200,21 +336,21 @@ if [[ "$DB_PROTECTION" == "True" ]]; then
 fi
 
 echo
-echo "========== APPLYING APPROVED DESTROY PLAN =========="
-
+echo "========== APPLY APPROVED DESTROY PLAN =========="
 terraform apply -input=false "$PLAN_FILE"
+DESTROY_APPLIED=1
+RESTORE_SSM=0
+RESTORE_DB_PROTECTION=0
 
 echo
 echo "========== CLEANUP COMPLETE =========="
 echo "Terraform destroy operation completed."
-
 if [[ -n "$SNAPSHOT_ID" ]]; then
     echo "Final snapshot requested: $SNAPSHOT_ID"
 fi
 
 echo
-echo "========== CHECKING FOR REMAINING PROJECT RESOURCES =========="
-
+echo "========== CHECK REMAINING PROJECT RESOURCES =========="
 echo "--- Project VPCs ---"
 aws ec2 describe-vpcs \
     --filters "Name=tag:Project,Values=Highly-Available-3-Tier-WebApp" \
@@ -236,6 +372,4 @@ aws rds describe-db-instances \
     --output table
 
 echo
-echo "Check the AWS Billing console for any remaining charges."
-echo "Remember: retained RDS snapshots and other separately retained"
-echo "resources can continue to incur charges."
+echo "Check AWS Billing for remaining charges."

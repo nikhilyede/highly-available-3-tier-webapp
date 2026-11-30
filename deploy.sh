@@ -42,7 +42,7 @@ echo "========== VERIFY AWS ACCOUNT =========="
 ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text --region "$AWS_REGION")"
 
 if [[ -n "$EXPECTED_ACCOUNT_ID" && "$ACTUAL_ACCOUNT_ID" != "$EXPECTED_ACCOUNT_ID" ]]; then
-    echo "ERROR: AWS account mismatch. Expected $EXPECTED_ACCOUNT_ID, found $ACTUAL_ACCOUNT_ID"
+    echo "ERROR: AWS account mismatch."
     exit 1
 fi
 
@@ -69,6 +69,16 @@ import sys
 from pathlib import Path
 from werkzeug.security import generate_password_hash
 
+def prompt_input(message):
+    with open("/dev/tty", "w") as tty:
+        tty.write(message)
+        tty.flush()
+    with open("/dev/tty", "r") as tty:
+        answer = tty.readline()
+    if not answer:
+        raise SystemExit("ERROR: Unable to read terminal input.")
+    return answer.rstrip("\\r\\n")
+
 output = Path(sys.argv[1])
 region = sys.argv[2]
 
@@ -84,73 +94,99 @@ missing = []
 
 for key, name in parameters.items():
     result = subprocess.run(
-        [
-            "aws", "ssm", "get-parameter",
-            "--name", name,
-            "--with-decryption",
-            "--region", region,
-            "--output", "json"
-        ],
-        text=True,
-        capture_output=True
+        ["aws", "ssm", "get-parameter", "--name", name,
+         "--with-decryption", "--region", region, "--output", "json"],
+        text=True, capture_output=True
     )
 
     if result.returncode:
         if "ParameterNotFound" in result.stderr:
-            missing.append(name)
+            missing.append(key)
             continue
-
-        raise RuntimeError(
-            f"Cannot verify SSM parameter {name}: {result.stderr.strip()}"
-        )
+        raise SystemExit(f"ERROR: Cannot verify {name}: {result.stderr.strip()}")
 
     try:
         existing[key] = json.loads(result.stdout)["Parameter"]["Value"]
-    except (KeyError, ValueError) as exc:
-        raise RuntimeError(f"Invalid SSM response for {name}") from exc
+    except (KeyError, ValueError):
+        raise SystemExit(f"ERROR: Invalid AWS response for {name}")
 
-print(f"SSM credential check: {len(existing)} found, {len(missing)} missing.")
+print(f"Found {len(existing)} of 4 SSM credentials.")
+
+def get_admin_credentials(values, keys_to_create):
+    if "admin_username" in keys_to_create:
+        username = prompt_input("Administrator username: ").strip()
+        if not username:
+            raise SystemExit("ERROR: Username cannot be empty.")
+        values["admin_username"] = username
+
+    if "admin_password_hash" in keys_to_create:
+        password = getpass.getpass("Administrator password (minimum 12 characters): ")
+        if len(password) < 12:
+            raise SystemExit("ERROR: Password must contain at least 12 characters.")
+        confirmation = getpass.getpass("Confirm administrator password: ")
+        if password != confirmation:
+            raise SystemExit("ERROR: Passwords do not match.")
+        values["admin_password_hash"] = generate_password_hash(password)
+        del password, confirmation
+
+def generate_missing(values, keys_to_create):
+    if "db_password" in keys_to_create:
+        values["db_password"] = secrets.token_urlsafe(24)
+    if "app_secret_key" in keys_to_create:
+        values["app_secret_key"] = secrets.token_urlsafe(48)
+    get_admin_credentials(values, keys_to_create)
 
 if len(existing) == 4:
-    values = existing
-    print("All four SSM parameters exist. Reusing existing credentials.")
+    print("\nAll four credentials already exist.")
+    print("1. Reuse all existing credentials")
+    print("2. Recreate all four credentials")
+    choice = prompt_input("Choose [1/2]: ").strip()
+
+    if choice == "1":
+        values = dict(existing)
+        print("Existing credentials will be reused.")
+    elif choice == "2":
+        values = {}
+        generate_missing(values, set(parameters))
+        print("A completely new credential set has been prepared.")
+    else:
+        raise SystemExit("Deployment cancelled.")
 
 elif len(existing) == 0:
-    print("No SSM parameters exist. Creating a new credential set.")
-
-    username = input("New administrator username: ").strip()
-    if not username:
-        raise SystemExit("ERROR: Administrator username cannot be empty.")
-
-    password = getpass.getpass("New administrator password (minimum 12 characters): ")
-    if len(password) < 12:
-        raise SystemExit("ERROR: Password must contain at least 12 characters.")
-
-    confirmation = getpass.getpass("Confirm administrator password: ")
-    if password != confirmation:
-        raise SystemExit("ERROR: Passwords do not match.")
-
-    values = {
-        "db_password": secrets.token_urlsafe(24),
-        "app_secret_key": secrets.token_urlsafe(48),
-        "admin_username": username,
-        "admin_password_hash": generate_password_hash(password),
-    }
-    del password, confirmation
+    print("No credentials exist. A complete new set will be created.")
+    values = {}
+    generate_missing(values, set(parameters))
 
 else:
-    print("ERROR: Incomplete SSM credentials. Deployment stopped.")
+    print("\nINCOMPLETE SSM CREDENTIAL SET")
     print("Existing parameters:")
     for key in existing:
         print(f"  {parameters[key]}")
     print("Missing parameters:")
-    for name in missing:
-        print(f"  {name}")
-    print("Restore the missing values or deliberately reset the complete credential set.")
-    raise SystemExit(2)
+    for key in missing:
+        print(f"  {parameters[key]}")
+
+    print("\n1. Complete missing credentials (preserve existing values)")
+    print("2. Recreate all four credentials")
+    print("3. Cancel deployment")
+    choice = prompt_input("Choose [1/2/3]: ").strip()
+
+    if choice == "1":
+        values = dict(existing)
+        generate_missing(values, set(missing))
+        print("Existing credentials preserved; missing credentials prepared.")
+    elif choice == "2":
+        values = {}
+        generate_missing(values, set(parameters))
+        print("A completely new credential set has been prepared.")
+    else:
+        raise SystemExit("Deployment cancelled.")
+
+if set(values) != set(parameters):
+    raise SystemExit("ERROR: Credential set is incomplete. Deployment stopped.")
 
 output.write_text(json.dumps(values) + "\n", encoding="utf-8")
-print("Credential variables prepared in a protected temporary file.")
+print("Complete credential set prepared in a protected temporary file.")
 PYTHON
 
 echo
