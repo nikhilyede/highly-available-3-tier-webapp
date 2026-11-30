@@ -7,6 +7,15 @@ An AWS-hosted web application demonstrating a highly available three-tier archit
 This project is not intended to run continuously. AWS infrastructure is created when a demonstration is required and destroyed afterwards to reduce ongoing costs.
 
 
+## Repository Setup
+
+Clone the project from GitHub:
+
+```bash
+git clone https://github.com/nikhilyede/highly-available-3-tier-webapp.git
+cd highly-available-3-tier-webapp
+```
+
 ## Quick Start & Documentation
 
 | Action | Guide |

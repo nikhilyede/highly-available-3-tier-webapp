@@ -1,5 +1,16 @@
 # On-Demand Deployment and Cleanup Guide
 
+## Repository Setup
+
+Clone the project from GitHub:
+
+```bash
+git clone https://github.com/nikhilyede/highly-available-3-tier-webapp.git
+cd highly-available-3-tier-webapp
+```
+
+
+
 ## 1. Purpose
 
 This project uses AWS resources that can generate ongoing costs.
